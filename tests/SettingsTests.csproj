@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\AppSettings.cs" Link="AppSettings.cs" />
+    <Compile Include="..\SettingsStore.cs" Link="SettingsStore.cs" />
+    <Compile Include="..\WindowsInput.cs" Link="WindowsInput.cs" />
+    <Compile Include="..\SettingsForm.cs" Link="SettingsForm.cs" />
+    <Compile Include="..\ThemeManager.cs" Link="ThemeManager.cs" />
+  </ItemGroup>
+</Project>
