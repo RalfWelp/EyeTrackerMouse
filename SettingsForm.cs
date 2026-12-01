@@ -12,13 +12,17 @@ internal sealed class SettingsForm : Form
     private readonly NumericUpDown smoothing = new() { Minimum = 0.01m, Maximum = 1m, DecimalPlaces = 2, Increment = 0.05m };
     private readonly NumericUpDown timeout = new() { Minimum = 100, Maximum = 5000, Increment = 100 };
     private readonly ComboBox theme = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
+    private readonly CheckBox autoResume = new() { Text = "Resume after brief tracking loss", AutoSize = true };
+    private readonly NumericUpDown resumeWindow = new() { Minimum = 1000, Maximum = 30000, Increment = 500 };
+    private readonly CheckBox clickEnabled = new() { Text = "Enable keyboard left-click / drag", AutoSize = true };
+    private readonly ComboBox clickKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
     private readonly Func<AppSettings, string?> apply;
 
     public SettingsForm(AppSettings settings, Func<AppSettings, string?> apply)
     {
         this.apply = apply;
         Text = "Configuration";
-        ClientSize = new Size(480, 420);
+        ClientSize = new Size(500, 600);
         StartPosition = FormStartPosition.CenterParent;
         var layout = new FlowLayoutPanel
         {
@@ -28,7 +32,7 @@ internal sealed class SettingsForm : Form
         var shortcuts = new FlowLayoutPanel { AutoSize = true };
         shortcuts.Controls.AddRange([key, control, alt, shift]);
         foreach (Keys item in Enum.GetValues<Keys>())
-            if (AppSettings.IsAllowedKey(item)) key.Items.Add(item);
+            if (AppSettings.IsAllowedKey(item)) { key.Items.Add(item); clickKey.Items.Add(item); }
         mode.Items.AddRange(["Continuous", "Hold F9"]);
         theme.Items.AddRange(["Dark", "Light"]);
         layout.Controls.Add(new Label { Text = "Pause/enable shortcut (F9 is reserved for movement)", AutoSize = true });
@@ -39,6 +43,12 @@ internal sealed class SettingsForm : Form
         layout.Controls.Add(smoothing);
         layout.Controls.Add(new Label { Text = "Tracking timeout (milliseconds)", AutoSize = true });
         layout.Controls.Add(timeout);
+        layout.Controls.Add(autoResume);
+        layout.Controls.Add(new Label { Text = "Maximum tracking interruption (milliseconds)", AutoSize = true });
+        layout.Controls.Add(resumeWindow);
+        layout.Controls.Add(clickEnabled);
+        layout.Controls.Add(new Label { Text = "Left-click key (hold to drag)", AutoSize = true });
+        layout.Controls.Add(clickKey);
         layout.Controls.Add(new Label { Text = "Theme", AutoSize = true });
         layout.Controls.Add(theme);
         var buttons = new FlowLayoutPanel { AutoSize = true };
@@ -66,19 +76,26 @@ internal sealed class SettingsForm : Form
         mode.SelectedIndex = settings.DefaultMode == MovementMode.Continuous ? 0 : 1;
         smoothing.Value = settings.Smoothing;
         timeout.Value = settings.TrackingTimeoutMs;
+        autoResume.Checked = settings.AutoResume;
+        resumeWindow.Value = settings.ResumeWindowMs;
+        clickEnabled.Checked = settings.KeyboardClickEnabled;
+        clickKey.SelectedItem = settings.ClickKey;
         theme.SelectedIndex = settings.Theme == AppTheme.Dark ? 0 : 1;
     }
 
     private AppSettings GetValues()
     {
-        if (key.SelectedItem is not Keys selectedKey || mode.SelectedIndex < 0 || theme.SelectedIndex < 0)
-            throw new InvalidDataException("Select a shortcut, a movement mode, and a theme.");
+        if (key.SelectedItem is not Keys selectedKey || clickKey.SelectedItem is not Keys selectedClickKey ||
+            mode.SelectedIndex < 0 || theme.SelectedIndex < 0)
+            throw new InvalidDataException("Select the shortcut, click key, movement mode, and theme.");
         var result = new AppSettings
         {
             Version = 1, PauseKey = selectedKey, Control = control.Checked, Alt = alt.Checked,
             Shift = shift.Checked, DefaultMode = mode.SelectedIndex == 0 ? MovementMode.Continuous : MovementMode.HoldF9,
             Smoothing = smoothing.Value, TrackingTimeoutMs = (int)timeout.Value,
-            Theme = theme.SelectedIndex == 0 ? AppTheme.Dark : AppTheme.Light
+            Theme = theme.SelectedIndex == 0 ? AppTheme.Dark : AppTheme.Light,
+            AutoResume = autoResume.Checked, ResumeWindowMs = (int)resumeWindow.Value,
+            KeyboardClickEnabled = clickEnabled.Checked, ClickKey = selectedClickKey
         };
         result.Validate();
         return result;

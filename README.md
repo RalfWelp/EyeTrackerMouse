@@ -1,7 +1,7 @@
 # Beam gaze mouse prototype
 
-This Windows prototype moves the cursor using Beam gaze coordinates. It does not
-click. It is an experiment, not a replacement for an emergency or accessibility
+This Windows prototype moves the cursor using Beam gaze coordinates and optionally
+provides a keyboard-operated left mouse button. It is an experiment, not a replacement for an emergency or accessibility
 input device: keep a regular mouse available.
 
 ## Requirements
@@ -31,12 +31,19 @@ dotnet run -p:BeamSdkDir="C:\path\to\beam_eye_tracker_sdk-2.3.0"
 1. Start and calibrate Beam, then start the prototype. It starts paused.
 2. Select continuous movement or movement only while F9 is held.
 3. Press the pause/enable shortcut (F8 by default). In hold mode, hold F9 to move.
-4. Press the shortcut again to pause. Use your normal mouse or keyboard for clicks.
+4. Press the shortcut again to pause. Keyboard clicking is disabled by default;
+   enable it in Configuration to click and drag with the selected key.
+
+Only one instance can run on the computer at a time. A second launch reports
+that the application is already running and exits after the message is dismissed.
 
 If the pause shortcut cannot be registered, the prototype refuses to enable
-control. It pauses when gaze is lost or samples stop arriving for the configured
-timeout (500 ms by default); after tracking returns, press the shortcut to
-enable it again. The displayed confidence describes tracking
+control. When gaze is lost or samples stop arriving for the configured timeout
+(500 ms by default), movement and any simulated drag stop immediately.
+By default, movement automatically resumes if a fresh sample arrives within
+5 seconds of detecting the interruption. Press the pause shortcut while waiting
+to cancel, or change or disable automatic resume in Configuration. Longer
+interruptions require manually enabling control again. The displayed confidence describes tracking
 conditions, not measured gaze accuracy. Coordinates are used as supplied by
 Beam; this initial prototype is intended for a single monitor.
 
@@ -45,9 +52,20 @@ Beam; this initial prototype is intended for a single monitor.
 Open **Configuration** to choose a pause key (F1-F12 except F9, A-Z, or 0-9),
 optionally combined with Ctrl, Alt, and/or Shift. F9 remains the hold-to-move
 key. You can also set the default movement mode, smoothing, and tracking timeout.
+Configure automatic resume and its maximum interruption duration. For keyboard
+clicking, enable the option and choose a different key from the pause and F9 keys
+(default F6). While control is active and tracking is fresh, press and release
+it for a left click, or hold it while moving to drag. Release it and press again
+after a tracking interruption; a drag never resumes automatically.
+The click key is intercepted globally while in use and cannot type normally.
+When control is paused the key behaves normally. Modifier combinations are not
+used for clicking. Windows may block simulated input to elevated applications
+when the prototype runs without elevation.
 The pause shortcut is global, so a plain letter or digit will be intercepted
 while the app is running; a function key or modified shortcut is recommended.
 Choose a light or dark theme; dark is the default, including for older profiles.
+The dark theme uses a VS Code-inspired palette and a dark title bar on supported
+Windows versions. System dialogs and some native control details follow Windows.
 Smoothing is a per-sample factor: lower values smooth more but respond more
 slowly; 1.00 disables smoothing. Applying settings pauses control and saves
 them to `%LOCALAPPDATA%\EyeTrackerMouse\settings.json` for the next launch.
@@ -66,6 +84,7 @@ to Beam, which has its own behavior and privacy settings.
 ## Code structure
 
 - `Program.cs` starts the application.
+- `SingleInstance.cs` prevents simultaneous application instances.
 - `MainForm.cs` provides the interface and coordinates tracking and control.
 - `BeamTrackingClient.cs` connects to Beam and retrieves tracking data.
 - `CursorController.cs` smooths gaze coordinates for cursor movement.
@@ -73,6 +92,8 @@ to Beam, which has its own behavior and privacy settings.
 - `AppSettings.cs`, `SettingsStore.cs`, and `SettingsForm.cs` define, persist,
   and edit configuration profiles.
 - `ThemeManager.cs` applies the selected theme to application windows.
+- `TrackingRecovery.cs` tracks the automatic-resume window; `KeyboardClick.cs`
+  manages the keyboard hook and simulated left mouse button.
 
 Run the configuration checks with `dotnet run --project tests\SettingsTests.csproj`.
 

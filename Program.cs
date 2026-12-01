@@ -6,6 +6,26 @@ internal static class Program
     private static void Main()
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm());
+        SingleInstance instance;
+        try
+        {
+            instance = new SingleInstance(@"Global\EyeTrackerMouse.RalfWelp.SingleInstance");
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or WaitHandleCannotBeOpenedException)
+        {
+            MessageBox.Show($"Could not check whether another instance is running: {ex.Message}",
+                "EyeTrackerMouse", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        using (instance)
+        {
+            if (!instance.Acquired)
+            {
+                MessageBox.Show("EyeTrackerMouse is already running.", "EyeTrackerMouse",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            Application.Run(new MainForm());
+        }
     }
 }

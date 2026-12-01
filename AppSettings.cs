@@ -23,6 +23,10 @@ internal sealed record AppSettings
     public required decimal Smoothing { get; init; }
     public required int TrackingTimeoutMs { get; init; }
     public AppTheme Theme { get; init; } = AppTheme.Dark;
+    public bool AutoResume { get; init; } = true;
+    public int ResumeWindowMs { get; init; } = 5000;
+    public bool KeyboardClickEnabled { get; init; }
+    public Keys ClickKey { get; init; } = Keys.F6;
 
     public static AppSettings CreateDefault() => new()
     {
@@ -46,6 +50,12 @@ internal sealed record AppSettings
             throw new InvalidDataException("Smoothing must be between 0.01 and 1.00.");
         if (TrackingTimeoutMs < 100 || TrackingTimeoutMs > 5000)
             throw new InvalidDataException("Tracking timeout must be between 100 and 5000 ms.");
+        if (ResumeWindowMs < 1000 || ResumeWindowMs > 30000)
+            throw new InvalidDataException("Automatic resume window must be between 1000 and 30000 ms.");
+        if (!IsAllowedKey(ClickKey))
+            throw new InvalidDataException("Click key must be F1-F12 (except F9), A-Z, or 0-9.");
+        if (KeyboardClickEnabled && ClickKey == PauseKey)
+            throw new InvalidDataException("The click key must differ from the pause key.");
     }
 
     public static bool IsAllowedKey(Keys key) =>

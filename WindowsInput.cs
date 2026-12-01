@@ -16,6 +16,11 @@ internal static class WindowsInput
         UnregisterHotKey(window, id);
 
     public static bool IsMoveKeyDown() => (GetAsyncKeyState(VkF9) & 0x8000) != 0;
+    public static bool IsKeyDown(Keys key) => (GetAsyncKeyState((int)key) & 0x8000) != 0;
+    public static bool AnyModifierDown() =>
+        (GetAsyncKeyState(0x10) & 0x8000) != 0 || (GetAsyncKeyState(0x11) & 0x8000) != 0 ||
+        (GetAsyncKeyState(0x12) & 0x8000) != 0 || (GetAsyncKeyState(0x5B) & 0x8000) != 0 ||
+        (GetAsyncKeyState(0x5C) & 0x8000) != 0;
 
     public static bool SetCursorPosition(int x, int y, out int error)
     {
