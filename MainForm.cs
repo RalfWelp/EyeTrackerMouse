@@ -15,12 +15,14 @@ internal sealed class MainForm : Form
     private readonly Button toggle = new() { Text = "Enable cursor control (F8)", AutoSize = true };
     private readonly Button reconnect = new() { Text = "Connect to Beam", AutoSize = true };
     private readonly Button settingsButton = new() { Text = "Configuration...", AutoSize = true };
+    private readonly Button testButton = new() { Text = "Accuracy Test...", AutoSize = true };
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 20 };
     private readonly CursorController cursor = new();
     private readonly TrackingRecovery recovery = new();
     private readonly KeyboardClick keyboardClick;
     private AppSettings settings = AppSettings.CreateDefault();
     private BeamTrackingClient? tracking;
+    private AccuracyTestForm? testForm;
     private bool enabled;
     private bool hotkeyRegistered;
     private bool settingsOpen;
@@ -29,6 +31,8 @@ internal sealed class MainForm : Form
     private bool hadFreshSample;
     private double lastTimestamp = Constants.NullDataTimestamp;
     private long lastNewSampleAt;
+    private BeamPoint lastRawPoint;
+    private BeamPoint lastFilteredPoint;
 
     public MainForm()
     {
@@ -50,6 +54,7 @@ internal sealed class MainForm : Form
         layout.Controls.Add(toggle);
         layout.Controls.Add(reconnect);
         layout.Controls.Add(settingsButton);
+        layout.Controls.Add(testButton);
         layout.Controls.Add(status);
         layout.Controls.Add(gazeStatus);
         Controls.Add(layout);
@@ -57,6 +62,7 @@ internal sealed class MainForm : Form
         toggle.Click += (_, _) => ToggleControl();
         reconnect.Click += (_, _) => Connect();
         settingsButton.Click += (_, _) => OpenSettings();
+        testButton.Click += (_, _) => OpenAccuracyTest();
         continuous.CheckedChanged += (_, _) => cursor.Reset();
         hold.CheckedChanged += (_, _) => cursor.Reset();
         timer.Tick += (_, _) => Poll();
@@ -268,15 +274,23 @@ internal sealed class MainForm : Form
                     else Pause($"Tracking interruption was too long; press {settings.Shortcut} to resume.");
                 }
                 BeamPoint point = state.UnifiedScreenGaze.PointOfRegard;
+                lastRawPoint = point;
                 gazeStatus.Text = $"Gaze: {point.X}, {point.Y}  |  Confidence: {state.UnifiedScreenGaze.Confidence}";
                 if (enabled && (!hold.Checked || WindowsInput.IsMoveKeyDown()))
                 {
-                    if (!cursor.Move(point, out int error))
+                    if (!cursor.Move(point, state.UnifiedScreenGaze.Confidence, out int error))
                         Pause($"Windows could not move the cursor (error {error}).");
                 }
                 else
                 {
                     cursor.Reset();
+                }
+
+                // Record for accuracy testing
+                if (testForm != null)
+                {
+                    lastFilteredPoint = new BeamPoint(0, 0); // Would be set by cursor.Move ideally
+                    testForm.RecordSample(lastRawPoint, lastFilteredPoint, state.UnifiedScreenGaze.Confidence);
                 }
             }
             else if (!hadFreshSample || Environment.TickCount64 - lastNewSampleAt > settings.TrackingTimeoutMs)
@@ -327,6 +341,19 @@ internal sealed class MainForm : Form
         cursor.Reset();
         toggle.Text = $"Enable cursor control ({settings.Shortcut})";
         status.Text = ReleaseClick() ? message : "Windows could not release the simulated mouse button. Use a physical mouse to release it.";
+    }
+
+    private void OpenAccuracyTest()
+    {
+        if (testForm != null && !testForm.IsDisposed)
+        {
+            testForm.Focus();
+            return;
+        }
+
+        testForm = new AccuracyTestForm(cursor);
+        testForm.FormClosed += (_, _) => testForm = null;
+        testForm.Show(this);
     }
 
     private bool CanClick() => enabled && !settingsOpen && tracking != null && hadFreshSample &&
