@@ -16,6 +16,7 @@ internal sealed class MainForm : Form
     private readonly Button reconnect = new() { Text = "Connect to Beam", AutoSize = true };
     private readonly Button settingsButton = new() { Text = "Configuration...", AutoSize = true };
     private readonly Button testButton = new() { Text = "Accuracy Test...", AutoSize = true };
+    private readonly Button calibrationButton = new() { Text = "5-Point Calibration Test...", AutoSize = true };
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 20 };
     private readonly CursorController cursor = new();
     private readonly TrackingRecovery recovery = new();
@@ -23,6 +24,7 @@ internal sealed class MainForm : Form
     private AppSettings settings = AppSettings.CreateDefault();
     private BeamTrackingClient? tracking;
     private AccuracyTestForm? testForm;
+    private CalibrationPointTest? calibrationTest;
     private bool enabled;
     private bool hotkeyRegistered;
     private bool settingsOpen;
@@ -55,6 +57,7 @@ internal sealed class MainForm : Form
         layout.Controls.Add(reconnect);
         layout.Controls.Add(settingsButton);
         layout.Controls.Add(testButton);
+        layout.Controls.Add(calibrationButton);
         layout.Controls.Add(status);
         layout.Controls.Add(gazeStatus);
         Controls.Add(layout);
@@ -63,6 +66,7 @@ internal sealed class MainForm : Form
         reconnect.Click += (_, _) => Connect();
         settingsButton.Click += (_, _) => OpenSettings();
         testButton.Click += (_, _) => OpenAccuracyTest();
+        calibrationButton.Click += (_, _) => OpenCalibrationTest();
         continuous.CheckedChanged += (_, _) => cursor.Reset();
         hold.CheckedChanged += (_, _) => cursor.Reset();
         timer.Tick += (_, _) => Poll();
@@ -241,16 +245,18 @@ internal sealed class MainForm : Form
         if (tracking == null) return;
         try
         {
-            if (tracking.ReceptionStatus != TrackingDataReceptionStatus.ReceivingTrackingData)
-            {
-                LoseTracking("Not receiving tracking data. Start tracking in Beam.");
-                return;
-            }
-
             UserState state = tracking.GetLatestUserState();
+            
+            // Check if we have valid data first (before checking reception status)
             if (state.TimestampInSeconds == Constants.NullDataTimestamp ||
                 state.UnifiedScreenGaze.Confidence == TrackingConfidence.LostTracking)
             {
+                // If we have no data at all, check reception status
+                if (tracking.ReceptionStatus != TrackingDataReceptionStatus.ReceivingTrackingData)
+                {
+                    LoseTracking("Not receiving tracking data. Start tracking in Beam.");
+                    return;
+                }
                 LoseTracking("Gaze tracking lost.");
                 return;
             }
@@ -291,6 +297,10 @@ internal sealed class MainForm : Form
                 {
                     lastFilteredPoint = new BeamPoint(0, 0); // Would be set by cursor.Move ideally
                     testForm.RecordSample(lastRawPoint, lastFilteredPoint, state.UnifiedScreenGaze.Confidence);
+                }
+                if (calibrationTest != null)
+                {
+                    calibrationTest.RecordSample(lastRawPoint, lastFilteredPoint, state.UnifiedScreenGaze.Confidence);
                 }
             }
             else if (!hadFreshSample || Environment.TickCount64 - lastNewSampleAt > settings.TrackingTimeoutMs)
@@ -354,6 +364,27 @@ internal sealed class MainForm : Form
         testForm = new AccuracyTestForm(cursor);
         testForm.FormClosed += (_, _) => testForm = null;
         testForm.Show(this);
+    }
+
+    private void OpenCalibrationTest()
+    {
+        if (calibrationTest != null && !calibrationTest.IsDisposed)
+        {
+            calibrationTest.Focus();
+            return;
+        }
+
+        calibrationTest = new CalibrationPointTest(cursor, (raw, filtered, conf) => 
+        {
+            if (calibrationTest != null)
+            {
+                calibrationTest.RecordSample(raw, filtered, conf);
+                return true;
+            }
+            return false;
+        });
+        calibrationTest.FormClosed += (_, _) => calibrationTest = null;
+        calibrationTest.Show(this);
     }
 
     private bool CanClick() => enabled && !settingsOpen && tracking != null && hadFreshSample &&

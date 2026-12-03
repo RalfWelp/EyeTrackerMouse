@@ -7,14 +7,21 @@
     <PlatformTarget>x64</PlatformTarget>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <BeamSdkDir Condition="'$(BeamSdkDir)' == ''">$(MSBuildProjectDirectory)\..\beam_eye_tracker_sdk-2.3.0</BeamSdkDir>
   </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- Try to find Beam SDK in multiple common locations -->
+    <BeamSdkDir Condition="'$(BeamSdkDir)' == '' And Exists('$(MSBuildProjectDirectory)\..\beam_eye_tracker_sdk-2.3.0')">$(MSBuildProjectDirectory)\..\beam_eye_tracker_sdk-2.3.0</BeamSdkDir>
+    <BeamSdkDir Condition="'$(BeamSdkDir)' == '' And Exists('C:\Users\RalfW\dev\beam_eye_tracker_sdk-2.3.0')">C:\Users\RalfW\dev\beam_eye_tracker_sdk-2.3.0</BeamSdkDir>
+    <BeamSdkDir Condition="'$(BeamSdkDir)' == '' And Exists('C:\Dev\beam_eye_tracker_sdk-2.3.0')">C:\Dev\beam_eye_tracker_sdk-2.3.0</BeamSdkDir>
+  </PropertyGroup>
+
   <ItemGroup>
     <Compile Remove="tests\**\*.cs" />
     <Compile Include="$(BeamSdkDir)\csharp\src\Eyeware\BeamEyeTracker.cs" Link="BeamEyeTracker.cs" />
     <None Include="$(BeamSdkDir)\bin\win64\beam_eye_tracker_client.dll" Link="beam_eye_tracker_client.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="CheckBeamSdk" BeforeTargets="PrepareForBuild">
-    <Error Condition="!Exists('$(BeamSdkDir)\csharp\src\Eyeware\BeamEyeTracker.cs') Or !Exists('$(BeamSdkDir)\bin\win64\beam_eye_tracker_client.dll')" Text="Beam SDK not found at $(BeamSdkDir). Set BeamSdkDir to the SDK directory." />
+    <Error Condition="!Exists('$(BeamSdkDir)\csharp\src\Eyeware\BeamEyeTracker.cs') Or !Exists('$(BeamSdkDir)\bin\win64\beam_eye_tracker_client.dll')" Text="Beam SDK not found. Tried: $(MSBuildProjectDirectory)\..\beam_eye_tracker_sdk-2.3.0, C:\Users\RalfW\dev\beam_eye_tracker_sdk-2.3.0, C:\Dev\beam_eye_tracker_sdk-2.3.0. Set BeamSdkDir environment variable to the SDK directory." />
   </Target>
 </Project>
