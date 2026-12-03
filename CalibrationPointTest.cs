@@ -21,7 +21,7 @@ internal sealed class CalibrationPointTest : Form
     private readonly Label instructionLabel = new() 
     { 
         AutoSize = true, 
-        MaximumSize = new Size(500, 100),
+        MaximumSize = new Size(900, 100),
         Text = "Look at each of the 5 points on screen for 2 seconds. Test repeats 3 times with same/different settings."
     };
 
@@ -48,8 +48,8 @@ internal sealed class CalibrationPointTest : Form
     { 
         ReadOnly = true, 
         Multiline = true, 
-        Height = 180, 
-        Width = 500, 
+        Height = 220, 
+        Width = 900, 
         ScrollBars = ScrollBars.Both 
     };
     private readonly Button exportButton = new() { Text = "Export Results (JSON)", AutoSize = true };
@@ -98,18 +98,19 @@ internal sealed class CalibrationPointTest : Form
         recordSampleCallback = sampleCallback;
 
         Text = "5-Point Calibration Test";
-        ClientSize = new Size(600, 850);
+        ClientSize = new Size(1000, 900);
         StartPosition = FormStartPosition.CenterParent;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
+        FormBorderStyle = FormBorderStyle.Sizable;
+        MaximizeBox = true;
+        MinimizeBox = true;
         BackColor = SystemColors.Control;
+        MinimumSize = new Size(900, 800);
 
         // Create test panel (will display calibration points)
         testPanel = new PictureBox
         {
-            Width = 600,
-            Height = 400,
+            Width = 900,
+            Height = 500,
             BackColor = SystemColors.Window,
             BorderStyle = BorderStyle.FixedSingle
         };

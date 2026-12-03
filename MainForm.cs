@@ -8,7 +8,7 @@ namespace EyeTrackerMouse;
 internal sealed class MainForm : Form
 {
     private readonly Label instructions = new() { AutoSize = true };
-    private readonly Label status = new() { AutoSize = true, MaximumSize = new Size(540, 0) };
+    private readonly Label status = new() { AutoSize = true, MaximumSize = new Size(750, 0) };
     private readonly Label gazeStatus = new() { AutoSize = true };
     private readonly RadioButton continuous = new() { Text = "Continuous movement", AutoSize = true, Checked = true };
     private readonly RadioButton hold = new() { Text = "Move only while F9 is held", AutoSize = true };
@@ -40,8 +40,9 @@ internal sealed class MainForm : Form
     {
         keyboardClick = new KeyboardClick(CanClick, OnKeyboardClickError);
         Text = "Beam gaze mouse prototype";
-        ClientSize = new Size(600, 300);
+        ClientSize = new Size(800, 500);
         StartPosition = FormStartPosition.CenterScreen;
+        MinimumSize = new Size(700, 400);
         var layout = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
