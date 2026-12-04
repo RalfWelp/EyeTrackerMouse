@@ -10,7 +10,13 @@ try
     {
         PauseKey = Keys.F7, Control = true, Shift = true,
         DefaultMode = MovementMode.HoldF9, Smoothing = 0.12m, TrackingTimeoutMs = 1200, Theme = AppTheme.Light,
-        AutoResume = false, ResumeWindowMs = 8000, KeyboardClickEnabled = true, ClickKey = Keys.F5
+        AutoResume = false, ResumeWindowMs = 8000, KeyboardClickEnabled = true, ClickKey = Keys.F5,
+        UseKalman = false, UseAdaptiveSmoothing = false, UseVelocityDeadZone = false,
+        KalmanProcessNoise = 0.21m, KalmanMeasurementNoise = 7m,
+        AdaptiveProcessNoiseLow = 0.31m, AdaptiveProcessNoiseMedium = 0.16m, AdaptiveProcessNoiseHigh = 0.09m,
+        AdaptiveMeasurementNoiseLow = 9m, AdaptiveMeasurementNoiseMedium = 6m, AdaptiveMeasurementNoiseHigh = 3m,
+        DeadZoneThreshold = 0.7m, DeadZoneFreezeStrength = 0.8m,
+        GazeOffsetStrengthX = 25, GazeOffsetStrengthY = 75
     };
     SettingsStore.Save(profile, original);
     Check(SettingsStore.Load(profile) == original, "profile round-trip");
@@ -24,6 +30,12 @@ try
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ResumeWindowMs = 999 }), "resume window bounds");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ClickKey = Keys.F9 }), "reserved click key");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ClickKey = original.PauseKey }), "conflicting click and pause key");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { KalmanProcessNoise = 0 }), "Kalman noise bounds");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { AdaptiveMeasurementNoiseLow = 101 }), "adaptive noise bounds");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { DeadZoneThreshold = 0 }), "dead-zone threshold bounds");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { DeadZoneFreezeStrength = 1.01m }), "dead-zone strength bounds");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { GazeOffsetStrengthX = -1 }), "X offset strength lower bound");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { GazeOffsetStrengthY = 101 }), "Y offset strength upper bound");
     Check(SettingsStore.Load(profile) == AppSettings.CreateDefault(), "invalid save leaves existing file intact");
     string oldProfile = File.ReadAllText(profile);
     using (JsonDocument document = JsonDocument.Parse(oldProfile))
@@ -31,13 +43,93 @@ try
         var oldSettings = new Dictionary<string, JsonElement>();
         foreach (JsonProperty property in document.RootElement.EnumerateObject())
             if (property.Name != "Theme" && property.Name != "AutoResume" && property.Name != "ResumeWindowMs" &&
-                property.Name != "KeyboardClickEnabled" && property.Name != "ClickKey") oldSettings[property.Name] = property.Value.Clone();
+                property.Name != "KeyboardClickEnabled" && property.Name != "ClickKey" &&
+                property.Name != "UseKalman" && property.Name != "UseAdaptiveSmoothing" && property.Name != "UseVelocityDeadZone" &&
+                property.Name != "GazeOffsetStrengthX" && property.Name != "GazeOffsetStrengthY" &&
+                !property.Name.StartsWith("Kalman") && !property.Name.StartsWith("Adaptive") &&
+                !property.Name.StartsWith("DeadZone")) oldSettings[property.Name] = property.Value.Clone();
         File.WriteAllText(profile, JsonSerializer.Serialize(oldSettings));
     }
     Check(SettingsStore.Load(profile).Theme == AppTheme.Dark, "older profile defaults to dark");
     AppSettings old = SettingsStore.Load(profile);
     Check(old.AutoResume && old.ResumeWindowMs == 5000 && !old.KeyboardClickEnabled && old.ClickKey == Keys.F6,
         "older profiles use safe click defaults and automatic recovery");
+    Check(old.UseKalman && old.UseAdaptiveSmoothing && old.UseVelocityDeadZone &&
+          old.KalmanProcessNoise == 0.1m && old.KalmanMeasurementNoise == 4m &&
+          old.AdaptiveProcessNoiseLow == 0.3m && old.AdaptiveMeasurementNoiseHigh == 2m &&
+          old.DeadZoneThreshold == 0.5m && old.DeadZoneFreezeStrength == 0.3m,
+        "older profiles retain existing filter defaults");
+    Check(old.GazeOffsetStrengthX == 100 && old.GazeOffsetStrengthY == 100,
+        "older profiles retain full calibration correction");
+    var window = new CalibrationSampleWindow();
+    for (int i = 0; i < 4; i++) window.Add(1000 + i * 10, new PointF(i, i * 2));
+    Check(!window.TryAverage(1040, out _), "calibration requires five recent samples");
+    window.Add(1040, new PointF(4, 8));
+    Check(window.TryAverage(1040, out PointF average) && average == new PointF(2, 4),
+        "calibration averages five fresh samples");
+    Check(!window.TryAverage(1131, out _), "calibration rejects expired samples");
+    window.Clear();
+    for (int i = 0; i < 5; i++) window.Add(2000 + i, new PointF(10, 20));
+    Check(window.TryAverage(2100, out _), "sample exactly 100 ms old is accepted");
+    window.Clear();
+    Check(!window.TryAverage(2100, out _), "clearing gaze samples prevents reuse");
+    Rectangle bounds = new(-300, 100, 1600, 900);
+    Rectangle virtualBounds = new(-300, 0, 3200, 1200);
+    var points = new List<CalibrationSample>();
+    for (int row = 0; row < 5; row++)
+    for (int column = 0; column < 5; column++)
+    {
+        float x = bounds.Left + 100 + column * 350;
+        float y = bounds.Top + 100 + row * 170;
+        float u = (x - bounds.Left) / bounds.Width;
+        float v = (y - bounds.Top) / bounds.Height;
+        points.Add(new CalibrationSample(new PointF(x, y),
+            new PointF(x + 10 + 20 * u * u + 8 * u * v, y - 5 + 15 * v * v)));
+    }
+    var calibration = CalibrationModel.Fit(points, "test-screen", bounds, virtualBounds);
+    Check(calibration.RootMeanSquareError < 0.001, "quadratic regression fits both offset axes");
+    PointF probe = new(450, 480);
+    float probeU = (probe.X - bounds.Left) / bounds.Width;
+    float probeV = (probe.Y - bounds.Top) / bounds.Height;
+    PointF corrected = calibration.Correct(probe);
+    Check(Math.Abs(corrected.X - (probe.X + 10 + 20 * probeU * probeU + 8 * probeU * probeV)) < 0.001 &&
+          Math.Abs(corrected.Y - (probe.Y - 5 + 15 * probeV * probeV)) < 0.001,
+        "regression corrects unseen gaze coordinates");
+    Check(calibration.Correct(probe, 0, 0) == probe, "zero strengths disable both correction axes");
+    var mixedCorrection = calibration.Correct(probe, 25, 50);
+    Check(Math.Abs(mixedCorrection.X - (probe.X + (corrected.X - probe.X) * 0.25)) < 0.001 &&
+          Math.Abs(mixedCorrection.Y - (probe.Y + (corrected.Y - probe.Y) * 0.5)) < 0.001,
+        "independent axis strengths scale the predicted offsets");
+    PointF edgeGaze = new(bounds.Right - 450, bounds.Bottom - 1);
+    var edgeCalibration = new CalibrationModel
+    {
+        ScreenDevice = "test-screen", ScreenBounds = bounds, VirtualScreenBounds = virtualBounds,
+        OffsetX = [800, 0, 0, 0, 0, 0], OffsetY = [50, 0, 0, 0, 0, 0]
+    };
+    PointF edgeCorrected = edgeCalibration.Correct(edgeGaze, 50, 0);
+    Check(edgeCorrected.X == edgeGaze.X + 400 && edgeCorrected.Y == edgeGaze.Y,
+        "strength scales offsets before clamping and zero preserves the other axis");
+    Expect<ArgumentOutOfRangeException>(() => calibration.Correct(probe, -1, 100), "invalid offset strength rejected");
+    Check(calibration.Correct(new PointF(2000, 500)) == new PointF(2000, 500),
+        "calibration does not change gaze outside its screen");
+    var invalidOutput = new CalibrationModel
+    {
+        ScreenDevice = "test-screen", ScreenBounds = bounds, VirtualScreenBounds = virtualBounds,
+        OffsetX = [double.MaxValue, double.MaxValue, 0, 0, 0, 0], OffsetY = new double[6]
+    };
+    Expect<InvalidDataException>(() => invalidOutput.Correct(new PointF(bounds.Right - 100, 500)),
+        "non-finite calibrated coordinates are rejected");
+    Expect<InvalidDataException>(() => CalibrationModel.Fit(
+        Enumerable.Repeat(points[0], 25).ToArray(), "test-screen", bounds, virtualBounds),
+        "degenerate gaze grid rejected");
+    string calibrationPath = Path.Combine(directory, "calibration.json");
+    CalibrationStore.Save(calibrationPath, calibration);
+    var loadedCalibration = CalibrationStore.Load(calibrationPath);
+    Check(loadedCalibration.MatchesScreen("TEST-SCREEN", bounds, virtualBounds) &&
+          !loadedCalibration.MatchesScreen("test-screen", bounds, new Rectangle(0, 0, 100, 100)) &&
+          loadedCalibration.Correct(probe) == corrected,
+        "calibration round-trip and display matching");
+    File.Delete(calibrationPath);
     var recovery = new TrackingRecovery();
     Check(!recovery.Waiting && !recovery.CanResume(100, 5000), "recovery starts paused");
     recovery.Start(1000);
@@ -118,7 +210,41 @@ try
             Check(FindControl(form, "Theme") != null && FindControl(form, "Apply") != null &&
                   FindControl(form, "Save As...") != null && FindControl(form, "Load...") != null,
                 "settings controls available");
+            var kalman = (CheckBox)FindControl(form, "Enable Kalman filter")!;
+            var adaptive = (CheckBox)FindControl(form, "Adjust Kalman noise to tracking confidence")!;
+            var deadZone = (CheckBox)FindControl(form, "Enable velocity dead-zone")!;
+            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            NumericUpDown Field(string name) => (NumericUpDown)typeof(SettingsForm).GetField(name, flags)!.GetValue(form)!;
+            var xStrength = (TrackBar)typeof(SettingsForm).GetField("gazeOffsetStrengthX", flags)!.GetValue(form)!;
+            var yStrength = (TrackBar)typeof(SettingsForm).GetField("gazeOffsetStrengthY", flags)!.GetValue(form)!;
+            xStrength.Value = 35;
+            yStrength.Value = 80;
+            Check(FindControl(form, "Gaze offset X strength: 35%") != null &&
+                  FindControl(form, "Gaze offset Y strength: 80%") != null,
+                "offset sliders display their selected percentages");
+            Check(!Field("kalmanProcessNoise").Enabled && Field("adaptiveProcessHigh").Enabled,
+                "adaptive settings select the active noise parameters");
+            adaptive.Checked = false;
+            Check(Field("kalmanProcessNoise").Enabled && !Field("adaptiveProcessHigh").Enabled,
+                "fixed Kalman noise enabled when adaptive is off");
+            kalman.Checked = false;
+            deadZone.Checked = false;
+            Check(Field("smoothing").Enabled && !adaptive.Enabled && !Field("deadZoneThreshold").Enabled,
+                "disabled filters expose only applicable controls");
+            Field("kalmanProcessNoise").Value = 0.22m;
+            Field("deadZoneThreshold").Value = 0.75m;
+            var values = (AppSettings)typeof(SettingsForm).GetMethod("GetValues", flags)!.Invoke(form, null)!;
+            Check(!values.UseKalman && !values.UseAdaptiveSmoothing && !values.UseVelocityDeadZone &&
+                  values.KalmanProcessNoise == 0.22m && values.DeadZoneThreshold == 0.75m &&
+                  values.GazeOffsetStrengthX == 35 && values.GazeOffsetStrengthY == 80,
+                "filter controls produce selected settings");
             var applyButton = (Button)FindControl(form, "Apply")!;
+            form.Show();
+            Application.DoEvents();
+            var scrollLayout = form.Controls.OfType<FlowLayoutPanel>().Single(panel => panel.AutoScroll);
+            Check(scrollLayout.VerticalScroll.Visible && applyButton.Parent != scrollLayout &&
+                  applyButton.Parent!.Bottom <= form.ClientSize.Height,
+                "filter settings scroll while apply remains visible");
             Check(applyButton.FlatStyle == FlatStyle.Flat &&
                   applyButton.FlatAppearance.BorderColor == Color.FromArgb(80, 80, 80),
                 "dark button border");
@@ -144,6 +270,58 @@ try
             }
             ThemeManager.Apply(form, AppTheme.Dark);
             Check(form.BackColor == Color.FromArgb(30, 30, 30), "dark theme applied");
+
+            var screen = Screen.PrimaryScreen ?? throw new Exception("No screen available for calibration UI test.");
+            using var calibrationForm = new CalibrationForm(screen, SystemInformation.VirtualScreen);
+            _ = calibrationForm.Handle;
+            var positionMethod = typeof(CalibrationForm).GetMethod("PointPosition", flags)!;
+            var clickMethod = typeof(CalibrationForm).GetMethod("OnPointClick", flags)!;
+            var completedField = typeof(CalibrationForm).GetField("completed", flags)!;
+            void Click(Point position) => clickMethod.Invoke(calibrationForm,
+                [null, new MouseEventArgs(MouseButtons.Left, 1, position.X, position.Y, 0)]);
+            Point firstPosition = (Point)positionMethod.Invoke(calibrationForm, [0])!;
+            Point firstGaze = calibrationForm.PointToScreen(firstPosition);
+            for (int i = 0; i < 4; i++) calibrationForm.AddSample(Environment.TickCount64, firstGaze);
+            Click(firstPosition);
+            Check(!((bool[])completedField.GetValue(calibrationForm)!)[0] &&
+                  ((string)typeof(CalibrationForm).GetField("message", flags)!.GetValue(calibrationForm)!).Contains("Fewer than 5"),
+                "calibration UI rejects a click with insufficient samples");
+            for (int index = 0; index < 25; index++)
+            {
+                Point position = (Point)positionMethod.Invoke(calibrationForm, [index])!;
+                Point gaze = calibrationForm.PointToScreen(position);
+                for (int i = 0; i < 5; i++) calibrationForm.AddSample(Environment.TickCount64, gaze);
+                Click(position);
+            }
+            Check(calibrationForm.DialogResult == DialogResult.OK && calibrationForm.Result != null &&
+                  calibrationForm.Result.RootMeanSquareError < 0.001,
+                "calibration UI collects all 25 clicks and fits the model");
+
+            using var overlay = new GazeCalibrationOverlayForm(screen);
+            _ = overlay.Handle;
+            Point rawPosition = new(200, 220);
+            Point correctedPosition = new(340, 220);
+            Point rawScreen = overlay.PointToScreen(rawPosition);
+            Point correctedScreen = overlay.PointToScreen(correctedPosition);
+            overlay.UpdateGaze(rawScreen, correctedScreen);
+            using (var bitmap = new Bitmap(overlay.ClientSize.Width, overlay.ClientSize.Height))
+            {
+                overlay.DrawToBitmap(bitmap, overlay.ClientRectangle);
+                Check(bitmap.GetPixel(rawPosition.X, rawPosition.Y).ToArgb() == Color.OrangeRed.ToArgb() &&
+                      bitmap.GetPixel(correctedPosition.X + 20, correctedPosition.Y).ToArgb() == Color.ForestGreen.ToArgb(),
+                    "overlay displays raw and corrected gaze at their screen positions");
+            }
+            Point gridPoint = CalibrationGrid.PointPosition(overlay.ClientSize, 12);
+            typeof(GazeCalibrationOverlayForm).GetMethod("OnPointClick", flags)!.Invoke(overlay,
+                [null, new MouseEventArgs(MouseButtons.Left, 1, gridPoint.X, gridPoint.Y, 0)]);
+            Check((int)typeof(GazeCalibrationOverlayForm).GetField("selectedPoint", flags)!.GetValue(overlay)! == 12 &&
+                  gridPoint == (Point)positionMethod.Invoke(calibrationForm, [12])!,
+                "overlay shares the calibration grid and highlights a clicked point");
+            overlay.ClearGaze("Gaze tracking lost.");
+            Check(typeof(GazeCalibrationOverlayForm).GetField("rawGaze", flags)!.GetValue(overlay) == null &&
+                  typeof(GazeCalibrationOverlayForm).GetField("correctedGaze", flags)!.GetValue(overlay) == null &&
+                  (string)typeof(GazeCalibrationOverlayForm).GetField("trackingMessage", flags)!.GetValue(overlay)! == "Gaze tracking lost.",
+                "overlay clears both gaze markers when tracking is lost");
         }
         catch (Exception ex) { uiError = ex; }
     });

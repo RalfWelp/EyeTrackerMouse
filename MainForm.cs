@@ -2,6 +2,7 @@ using Eyeware.BeamEyeTracker;
 using System.ComponentModel;
 using System.Text.Json;
 using BeamPoint = Eyeware.BeamEyeTracker.Point;
+using PointF = System.Drawing.PointF;
 
 namespace EyeTrackerMouse;
 
@@ -15,16 +16,20 @@ internal sealed class MainForm : Form
     private readonly Button toggle = new() { Text = "Enable cursor control (F8)", AutoSize = true };
     private readonly Button reconnect = new() { Text = "Connect to Beam", AutoSize = true };
     private readonly Button settingsButton = new() { Text = "Configuration...", AutoSize = true };
-    private readonly Button testButton = new() { Text = "Accuracy Test...", AutoSize = true };
-    private readonly Button calibrationButton = new() { Text = "5-Point Calibration Test...", AutoSize = true };
+    private readonly Button calibrationButton = new() { Text = "Calibrate gaze...", AutoSize = true };
+    private readonly Button overlayButton = new() { Text = "Gaze calibration overlay test...", AutoSize = true };
+    private readonly Button clearCalibrationButton = new() { Text = "Clear gaze calibration...", AutoSize = true };
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 20 };
     private readonly CursorController cursor = new();
     private readonly TrackingRecovery recovery = new();
     private readonly KeyboardClick keyboardClick;
     private AppSettings settings = AppSettings.CreateDefault();
     private BeamTrackingClient? tracking;
-    private AccuracyTestForm? testForm;
-    private CalibrationPointTest? calibrationTest;
+    private Rectangle trackingBounds;
+    private CalibrationForm? calibrationForm;
+    private GazeCalibrationOverlayForm? overlayForm;
+    private CalibrationModel? calibration;
+    private long nextDisplayCheck;
     private bool enabled;
     private bool hotkeyRegistered;
     private bool settingsOpen;
@@ -33,8 +38,6 @@ internal sealed class MainForm : Form
     private bool hadFreshSample;
     private double lastTimestamp = Constants.NullDataTimestamp;
     private long lastNewSampleAt;
-    private BeamPoint lastRawPoint;
-    private BeamPoint lastFilteredPoint;
 
     public MainForm()
     {
@@ -57,8 +60,9 @@ internal sealed class MainForm : Form
         layout.Controls.Add(toggle);
         layout.Controls.Add(reconnect);
         layout.Controls.Add(settingsButton);
-        layout.Controls.Add(testButton);
         layout.Controls.Add(calibrationButton);
+        layout.Controls.Add(overlayButton);
+        layout.Controls.Add(clearCalibrationButton);
         layout.Controls.Add(status);
         layout.Controls.Add(gazeStatus);
         Controls.Add(layout);
@@ -66,8 +70,9 @@ internal sealed class MainForm : Form
         toggle.Click += (_, _) => ToggleControl();
         reconnect.Click += (_, _) => Connect();
         settingsButton.Click += (_, _) => OpenSettings();
-        testButton.Click += (_, _) => OpenAccuracyTest();
-        calibrationButton.Click += (_, _) => OpenCalibrationTest();
+        calibrationButton.Click += (_, _) => OpenCalibration();
+        overlayButton.Click += (_, _) => OpenCalibrationOverlay();
+        clearCalibrationButton.Click += (_, _) => ClearCalibration();
         continuous.CheckedChanged += (_, _) => cursor.Reset();
         hold.CheckedChanged += (_, _) => cursor.Reset();
         timer.Tick += (_, _) => Poll();
@@ -81,6 +86,21 @@ internal sealed class MainForm : Form
             {
                 MessageBox.Show(this, $"Could not load saved configuration: {ex.Message}\nDefaults will be used. The saved file has not been changed.",
                     "Configuration", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            try
+            {
+                if (File.Exists(CalibrationStore.StartupPath))
+                {
+                    var saved = CalibrationStore.Load(CalibrationStore.StartupPath);
+                    if (IsCalibrationDisplayAvailable(saved)) calibration = saved;
+                    else MessageBox.Show(this, "Saved calibration does not match the current display layout. Calibrate again.",
+                        "Calibration", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or ArgumentException or NotSupportedException)
+            {
+                MessageBox.Show(this, $"Could not load calibration: {ex.Message}\nGaze correction is disabled.",
+                    "Calibration", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             UpdateSettingsUi();
             try
@@ -114,8 +134,7 @@ internal sealed class MainForm : Form
                 : "Keyboard clicking is disabled.");
         continuous.Checked = settings.DefaultMode == MovementMode.Continuous;
         hold.Checked = settings.DefaultMode == MovementMode.HoldF9;
-        cursor.Smoothing = (double)settings.Smoothing;
-        cursor.Reset();
+        cursor.ApplySettings(settings);
         toggle.Text = $"Enable cursor control ({settings.Shortcut})";
     }
 
@@ -207,7 +226,8 @@ internal sealed class MainForm : Form
         hadFreshSample = false;
         try
         {
-            tracking = new BeamTrackingClient(SystemInformation.VirtualScreen);
+            trackingBounds = SystemInformation.VirtualScreen;
+            tracking = new BeamTrackingClient(trackingBounds);
             status.Text = "Connected to the SDK. Start Beam and its tracking; cursor control is paused.";
         }
         catch (Exception ex) when (ex is InvalidOperationException or DllNotFoundException or
@@ -246,6 +266,50 @@ internal sealed class MainForm : Form
         if (tracking == null) return;
         try
         {
+            long now = Environment.TickCount64;
+            if (now >= nextDisplayCheck)
+            {
+                nextDisplayCheck = now + 1000;
+                if (trackingBounds != SystemInformation.VirtualScreen)
+                {
+                    calibration = null;
+                    hadFreshSample = false;
+                    tracking.Dispose();
+                    tracking = null;
+                    Pause("Display layout changed. Reconnect to Beam and calibrate again.");
+                    if (calibrationForm != null)
+                    {
+                        timer.Stop();
+                        calibrationForm.Abort("The display layout changed. Calibration was cancelled; reconnect to Beam.");
+                        timer.Start();
+                    }
+                    if (overlayForm != null)
+                    {
+                        timer.Stop();
+                        overlayForm.Abort("The display layout changed. Reconnect to Beam and calibrate again.");
+                        timer.Start();
+                    }
+                    return;
+                }
+                if (calibration != null && !IsCalibrationDisplayAvailable(calibration))
+                {
+                    calibration = null;
+                    Pause("Display layout changed. Gaze calibration is disabled; calibrate again.");
+                    if (overlayForm != null)
+                    {
+                        timer.Stop();
+                        overlayForm.Abort("The calibrated display changed. Calibrate again.");
+                        timer.Start();
+                    }
+                }
+                if (calibrationForm != null && !calibrationForm.MatchesDisplay())
+                {
+                    timer.Stop();
+                    calibrationForm.Abort("The display layout changed. Calibration was cancelled.");
+                    timer.Start();
+                    return;
+                }
+            }
             UserState state = tracking.GetLatestUserState();
             
             // Check if we have valid data first (before checking reception status)
@@ -281,8 +345,15 @@ internal sealed class MainForm : Form
                     else Pause($"Tracking interruption was too long; press {settings.Shortcut} to resume.");
                 }
                 BeamPoint point = state.UnifiedScreenGaze.PointOfRegard;
-                lastRawPoint = point;
                 gazeStatus.Text = $"Gaze: {point.X}, {point.Y}  |  Confidence: {state.UnifiedScreenGaze.Confidence}";
+                PointF raw = new(point.X, point.Y);
+                calibrationForm?.AddSample(lastNewSampleAt, raw);
+                if (calibration != null)
+                {
+                    PointF corrected = calibration.Correct(raw, settings.GazeOffsetStrengthX, settings.GazeOffsetStrengthY);
+                    overlayForm?.UpdateGaze(raw, corrected);
+                    point = new BeamPoint((int)Math.Round(corrected.X), (int)Math.Round(corrected.Y));
+                }
                 if (enabled && (!hold.Checked || WindowsInput.IsMoveKeyDown()))
                 {
                     if (!cursor.Move(point, state.UnifiedScreenGaze.Confidence, out int error))
@@ -291,17 +362,6 @@ internal sealed class MainForm : Form
                 else
                 {
                     cursor.Reset();
-                }
-
-                // Record for accuracy testing
-                if (testForm != null)
-                {
-                    lastFilteredPoint = new BeamPoint(0, 0); // Would be set by cursor.Move ideally
-                    testForm.RecordSample(lastRawPoint, lastFilteredPoint, state.UnifiedScreenGaze.Confidence);
-                }
-                if (calibrationTest != null)
-                {
-                    calibrationTest.RecordSample(lastRawPoint, lastFilteredPoint, state.UnifiedScreenGaze.Confidence);
                 }
             }
             else if (!hadFreshSample || Environment.TickCount64 - lastNewSampleAt > settings.TrackingTimeoutMs)
@@ -314,6 +374,8 @@ internal sealed class MainForm : Form
             timer.Stop();
             trackingFaulted = true;
             hadFreshSample = false;
+            calibrationForm?.Abort($"Could not receive gaze data: {ex.Message}");
+            overlayForm?.Abort($"Could not receive gaze data: {ex.Message}");
             Pause($"Beam error: {ex.Message} Close and reopen the prototype to retry.");
             toggle.Enabled = false;
             reconnect.Enabled = false;
@@ -323,6 +385,8 @@ internal sealed class MainForm : Form
     private void LoseTracking(string message)
     {
         hadFreshSample = false;
+        calibrationForm?.ClearSamples();
+        overlayForm?.ClearGaze(message);
         gazeStatus.Text = "No valid gaze.";
         if (enabled && settings.AutoResume)
         {
@@ -354,38 +418,127 @@ internal sealed class MainForm : Form
         status.Text = ReleaseClick() ? message : "Windows could not release the simulated mouse button. Use a physical mouse to release it.";
     }
 
-    private void OpenAccuracyTest()
-    {
-        if (testForm != null && !testForm.IsDisposed)
-        {
-            testForm.Focus();
-            return;
-        }
+    private static bool IsCalibrationDisplayAvailable(CalibrationModel model) =>
+        Screen.AllScreens.Any(screen => model.MatchesScreen(screen.DeviceName, screen.Bounds, SystemInformation.VirtualScreen));
 
-        testForm = new AccuracyTestForm(cursor);
-        testForm.FormClosed += (_, _) => testForm = null;
-        testForm.Show(this);
+    private void ClearCalibration()
+    {
+        if (MessageBox.Show(this, "Remove the saved gaze calibration?", "Calibration",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        try
+        {
+            File.Delete(CalibrationStore.StartupPath);
+            calibration = null;
+            Pause("Gaze calibration cleared. Cursor control is paused.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            MessageBox.Show(this, $"Could not clear calibration: {ex.Message}\nThe current calibration has not been changed.",
+                "Calibration", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
-    private void OpenCalibrationTest()
+    private void OpenCalibration()
     {
-        if (calibrationTest != null && !calibrationTest.IsDisposed)
+        if (tracking == null || !hadFreshSample || Environment.TickCount64 - lastNewSampleAt > settings.TrackingTimeoutMs)
         {
-            calibrationTest.Focus();
+            MessageBox.Show(this, "Wait for fresh Beam gaze data before calibrating.", "Calibration",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-
-        calibrationTest = new CalibrationPointTest(cursor, (raw, filtered, conf) => 
+        Pause("Cursor control paused for calibration.");
+        if (!ReleaseClick())
         {
-            if (calibrationTest != null)
+            MessageBox.Show(this, "Could not release the simulated mouse button. Release it before calibrating.",
+                "Calibration", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        settingsOpen = true;
+        timer.Interval = 5;
+        try
+        {
+            using var dialog = new CalibrationForm(Screen.FromControl(this), SystemInformation.VirtualScreen);
+            calibrationForm = dialog;
+            DialogResult result = dialog.ShowDialog(this);
+            calibrationForm = null;
+            if (result != DialogResult.OK || dialog.Result == null) return;
+            if (!dialog.MatchesDisplay())
             {
-                calibrationTest.RecordSample(raw, filtered, conf);
-                return true;
+                MessageBox.Show(this, "The display layout changed. Calibration was not saved.",
+                    "Calibration", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
             }
-            return false;
-        });
-        calibrationTest.FormClosed += (_, _) => calibrationTest = null;
-        calibrationTest.Show(this);
+            try
+            {
+                CalibrationStore.Save(CalibrationStore.StartupPath, dialog.Result);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
+            {
+                MessageBox.Show(this, $"Could not save calibration: {ex.Message}\nThe previous calibration remains active.",
+                    "Calibration", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            calibration = dialog.Result;
+            cursor.Reset();
+            status.Text = $"Calibration applied. Fit RMS: {calibration.RootMeanSquareError:F1} px. Cursor control remains paused.";
+            if (MessageBox.Show(this,
+                    $"Calibration saved and applied.\nFit RMS error: {calibration.RootMeanSquareError:F1} px (training points).\n\nOpen the gaze calibration overlay test?",
+                    "Calibration", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                OpenCalibrationOverlay();
+        }
+        finally
+        {
+            calibrationForm = null;
+            timer.Interval = 20;
+            settingsOpen = false;
+        }
+    }
+
+    private void OpenCalibrationOverlay()
+    {
+        if (calibration == null || !IsCalibrationDisplayAvailable(calibration))
+        {
+            MessageBox.Show(this, "A valid calibration for the current display is required.", "Gaze calibration overlay test",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        if (tracking == null || trackingFaulted)
+        {
+            MessageBox.Show(this, "Connect to Beam before opening the overlay test.", "Gaze calibration overlay test",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        Screen? screen = Screen.AllScreens.FirstOrDefault(item =>
+            calibration.MatchesScreen(item.DeviceName, item.Bounds, SystemInformation.VirtualScreen));
+        if (screen == null)
+        {
+            MessageBox.Show(this, "The calibrated screen is no longer available.", "Gaze calibration overlay test",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        Pause("Cursor control paused for the gaze calibration overlay test.");
+        if (!ReleaseClick())
+        {
+            MessageBox.Show(this, "Could not release the simulated mouse button. Release it before opening the overlay test.",
+                "Gaze calibration overlay test", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        bool wasSettingsOpen = settingsOpen;
+        int previousInterval = timer.Interval;
+        settingsOpen = true;
+        timer.Interval = 20;
+        try
+        {
+            using var dialog = new GazeCalibrationOverlayForm(screen);
+            overlayForm = dialog;
+            dialog.ShowDialog(this);
+        }
+        finally
+        {
+            overlayForm = null;
+            timer.Interval = previousInterval;
+            settingsOpen = wasSettingsOpen;
+        }
     }
 
     private bool CanClick() => enabled && !settingsOpen && tracking != null && hadFreshSample &&

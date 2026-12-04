@@ -1,3 +1,8 @@
+# Historical document
+
+This describes an earlier prototype and removed accuracy tests. For the current
+filter pipeline and calibration workflow, see [README.md](README.md).
+
 # 🎯 EyeTrackerMouse Accuracy Improvements - Implementation Summary
 
 **Date:** 2026-12-03  

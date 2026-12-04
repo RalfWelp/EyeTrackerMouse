@@ -17,12 +17,8 @@ internal sealed class CursorController
     public bool UseKalman { get; set; } = true;
     public bool UseAdaptiveSmoothing { get; set; } = true;
     public bool UseVelocityDeadZone { get; set; } = true;
-    public bool Use3DGazeVector { get; set; } = false;
-    public bool UseConfidenceFiltering { get; set; } = true;
-
-    // For tracking metrics
-    public int SamplesProcessed { get; private set; }
-    public double LastVelocity { get; private set; }
+    public double KalmanProcessNoise { get; set; } = 0.1;
+    public double KalmanMeasurementNoise { get; set; } = 4.0;
 
     private double filteredX;
     private double filteredY;
@@ -37,14 +33,12 @@ internal sealed class CursorController
 
     public bool Move(BeamPoint point, TrackingConfidence confidence, out int error)
     {
-        SamplesProcessed++;
         error = 0;
 
         // Apply velocity dead-zone first
         if (UseVelocityDeadZone && DeadZone != null)
         {
-            var (deadzonedPoint, velocity) = DeadZone.Process(point, Environment.TickCount64);
-            LastVelocity = velocity;
+            var (deadzonedPoint, _) = DeadZone.Process(point, Environment.TickCount64);
             point = deadzonedPoint;
         }
 
@@ -58,6 +52,11 @@ internal sealed class CursorController
                 var (_, procNoise, measNoise) = AdaptiveConfig.GetConfig(confidence);
                 KalmanFilter.ProcessNoise = procNoise;
                 KalmanFilter.MeasurementNoise = measNoise;
+            }
+            else
+            {
+                KalmanFilter.ProcessNoise = KalmanProcessNoise;
+                KalmanFilter.MeasurementNoise = KalmanMeasurementNoise;
             }
 
             var (kx, ky) = KalmanFilter.Update(point.X, point.Y);
@@ -85,27 +84,35 @@ internal sealed class CursorController
             (int)Math.Round(resultX), (int)Math.Round(resultY), out error);
     }
 
+    public void ApplySettings(AppSettings settings)
+    {
+        Smoothing = (double)settings.Smoothing;
+        UseKalman = settings.UseKalman;
+        UseAdaptiveSmoothing = settings.UseAdaptiveSmoothing;
+        UseVelocityDeadZone = settings.UseVelocityDeadZone;
+        KalmanProcessNoise = (double)settings.KalmanProcessNoise;
+        KalmanMeasurementNoise = (double)settings.KalmanMeasurementNoise;
+        if (AdaptiveConfig != null)
+        {
+            AdaptiveConfig.ProcessNoiseLow = (double)settings.AdaptiveProcessNoiseLow;
+            AdaptiveConfig.ProcessNoiseMedium = (double)settings.AdaptiveProcessNoiseMedium;
+            AdaptiveConfig.ProcessNoiseHigh = (double)settings.AdaptiveProcessNoiseHigh;
+            AdaptiveConfig.MeasurementNoiseLow = (double)settings.AdaptiveMeasurementNoiseLow;
+            AdaptiveConfig.MeasurementNoiseMedium = (double)settings.AdaptiveMeasurementNoiseMedium;
+            AdaptiveConfig.MeasurementNoiseHigh = (double)settings.AdaptiveMeasurementNoiseHigh;
+        }
+        if (DeadZone != null)
+        {
+            DeadZone.StationaryThreshold = (double)settings.DeadZoneThreshold;
+            DeadZone.FreezeStrength = (double)settings.DeadZoneFreezeStrength;
+        }
+        Reset();
+    }
+
     public void Reset()
     {
         filterInitialized = false;
         KalmanFilter?.Reset();
         DeadZone?.Reset();
-        SamplesProcessed = 0;
-        LastVelocity = 0;
-    }
-
-    public string GetPipelineDescription()
-    {
-        var features = new List<string>();
-        if (UseKalman) features.Add("Kalman");
-        if (UseVelocityDeadZone) features.Add("VelocityDeadZone");
-        if (UseAdaptiveSmoothing) features.Add("AdaptiveSmoothing");
-        if (Use3DGazeVector) features.Add("3DGazeVector");
-        if (UseConfidenceFiltering) features.Add("ConfidenceFiltering");
-        
-        if (features.Count == 0)
-            features.Add("Legacy");
-
-        return string.Join(" + ", features);
     }
 }

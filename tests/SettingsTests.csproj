@@ -14,5 +14,8 @@
     <Compile Include="..\ThemeManager.cs" Link="ThemeManager.cs" />
     <Compile Include="..\TrackingRecovery.cs" Link="TrackingRecovery.cs" />
     <Compile Include="..\KeyboardClick.cs" Link="KeyboardClick.cs" />
+    <Compile Include="..\CalibrationModel.cs" Link="CalibrationModel.cs" />
+    <Compile Include="..\CalibrationForm.cs" Link="CalibrationForm.cs" />
+    <Compile Include="..\GazeCalibrationOverlayForm.cs" Link="GazeCalibrationOverlayForm.cs" />
   </ItemGroup>
 </Project>

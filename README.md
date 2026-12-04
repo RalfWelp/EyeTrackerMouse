@@ -4,48 +4,11 @@ This Windows prototype moves the cursor using Beam gaze coordinates and optional
 provides a keyboard-operated left mouse button. It is an experiment, not a replacement for an emergency or accessibility
 input device: keep a regular mouse available.
 
-## ✨ Advanced Accuracy Features
+## Gaze processing
 
-This version includes **5 advanced filtering and tracking improvements** to increase cursor control accuracy:
-
-### 1. **Kalman Filter** 🎯
-- Replaces simple exponential smoothing with a physics-based Kalman filter
-- Reduces gaze jitter by ~74% according to research
-- Models constant-velocity motion (ideal for eye tracking)
-- Maintains momentum between samples for smoother movement
-
-### 2. **Confidence-based Filtering** 📊
-- Evaluates tracking confidence (HIGH, MEDIUM, LOW, LOST_TRACKING)
-- Weighs gaze data by confidence level (HIGH=1.0, MEDIUM=0.8, LOW=0.5)
-- Note: Confidence reflects tracking CONDITIONS, not accuracy!
-
-### 3. **3D Gaze Vector Projection** 🧮
-- Uses 3D gaze vectors from both eyes instead of 2D screen projection
-- Implements head tracking compensation (6 DOF)
-- Improves accuracy with head movements
-- Accounts for screen distance calibration
-
-### 4. **Adaptive Smoothing** 🔄
-- Dynamically adjusts filter parameters based on tracking confidence
-- HIGH confidence: minimal smoothing (trust the signal)
-- LOW confidence: aggressive smoothing (filter noise)
-- Kalman noise parameters also adapt
-
-### 5. **Velocity-based Dead-Zone** 🛑
-- Detects when gaze is stationary and reduces drift
-- Freezes cursor position during fixation
-- Improves targeting accuracy on UI elements
-- Configurab freezing strength
-
-### **Built-in Accuracy Test Suite** 🧪
-- Record and measure gaze tracking accuracy
-- Compare different filter configurations
-- Generate JSON reports with detailed metrics:
-  - Mean error in pixels
-  - Maximum error
-  - Standard deviation
-  - Jitter reduction percentage
-  - Mean velocity analysis
+The cursor pipeline supports a Kalman filter, confidence-dependent Kalman noise,
+and a velocity-based dead-zone. An optional 25-point calibration applies a
+screen-position-dependent correction before these filters.
 
 ## Requirements
 
@@ -77,7 +40,7 @@ dotnet run -p:BeamSdkDir="C:\path\to\beam_eye_tracker_sdk-2.3.0"
 4. Press the shortcut again to pause. Keyboard clicking is disabled by default;
    enable it in Configuration to click and drag with the selected key.
 
-**Testing Accuracy:** Click the **"Accuracy Test..."** button to open the test suite.
+Select **Calibrate gaze...** to calibrate the screen containing the main window.
 
 Only one instance can run on the computer at a time. A second launch reports
 that the application is already running and exits after the message is dismissed.
@@ -89,8 +52,37 @@ By default, movement automatically resumes if a fresh sample arrives within
 5 seconds of detecting the interruption. Press the pause shortcut while waiting
 to cancel, or change or disable automatic resume in Configuration. Longer
 interruptions require manually enabling control again. The displayed confidence describes tracking
-conditions, not measured gaze accuracy. Coordinates are used as supplied by
-Beam; this initial prototype is intended for a single monitor.
+conditions, not measured gaze accuracy.
+
+## Gaze calibration
+
+With Beam tracking active, select **Calibrate gaze...**. Cursor control is paused;
+use a physical mouse to click each of the 25 blue points while looking at it.
+Green points have already been recorded. Each click requires at least five fresh
+SDK samples from the preceding 100 ms; if fewer are available, the point stays
+blue and must be clicked again. Escape cancels without changing the existing
+calibration.
+Use **Clear gaze calibration...** to remove the saved correction.
+
+The app fits separate quadratic two-dimensional regressions for the horizontal
+and vertical offsets between the mean raw SDK gaze coordinates and the actual
+mouse click. It saves the coefficients locally in
+`%LOCALAPPDATA%\EyeTrackerMouse\calibration.json` and applies them immediately,
+before filtering. The reported RMS is the error on the same points used to fit
+the model, not an independent accuracy measurement. Cursor control remains
+paused until manually enabled.
+
+After calibration, the optional **Gaze calibration overlay test** shows the same
+5×5 grid with the raw SDK gaze (orange cross) and corrected gaze (green ring),
+before cursor smoothing. Click a point to highlight it; press Escape to close.
+The test can also be opened from the main window while a valid calibration and
+Beam connection are available. Cursor control stays paused, and markers are
+hidden if gaze tracking is lost or stale.
+
+The correction applies only to gaze coordinates on the calibrated screen.
+Calibration is disabled if the display or virtual screen geometry changes;
+reconnect Beam and recalibrate for the new layout. An invalid or unsavable
+calibration is reported and does not replace the previous one.
 
 ## Configuration
 
@@ -123,85 +115,21 @@ to discard edits. Invalid files and unavailable shortcuts are reported without
 silently replacing the active settings. If startup settings cannot be read,
 the app reports the error and uses defaults without changing the saved file.
 
-The app does not record or transmit gaze data. Its SDK client connects locally
-to Beam, which has its own behavior and privacy settings.
+The active Kalman filter, its confidence-based adaptation, and the velocity
+dead-zone can be enabled independently in Configuration. When adaptation is
+off, the fixed Kalman process and measurement noise values are used; when it is
+on, the corresponding low, medium, and high confidence values are used instead.
+The dead-zone has a stationary threshold (pixels per millisecond) and a freeze
+strength from 0 to 1. Smoothing applies only when Kalman is off. Apply activates
+the selected values immediately, resets the filters, pauses cursor control for
+safety, and saves the values for startup.
+The gaze offset X and Y strength sliders independently scale the calibration
+correction from 0% (no correction on that axis) to 100% (full correction).
+They affect both cursor movement and the corrected marker in the overlay test.
 
-## Accuracy Testing Guide
-
-The **Accuracy Test Suite** helps measure and optimize filter performance:
-
-### How to Use the Test Suite
-
-1. Click **"Accuracy Test..."** button on the main window
-2. Configure which filters to enable:
-   - ✓ Kalman Filter
-   - ✓ Adaptive Smoothing
-   - ✓ Velocity Dead-Zone
-   - ✓ 3D Gaze Vector
-   - ✓ Confidence Filtering
-3. Set recording duration (1000-120000 ms, default 10000 ms)
-4. Click **Start Recording**
-5. Move your eyes naturally around the screen
-6. Test stops automatically or click **Stop Recording**
-
-### Interpreting Results
-
-The test measures:
-
-- **Mean Error (pixels)**: Average distance between raw and filtered gaze points
-- **Max Error (pixels)**: Worst-case error in the recording
-- **Std Dev**: Standard deviation of errors (lower = more consistent)
-- **Mean Velocity (px/ms)**: Average gaze movement speed
-- **Jitter Reduction (%)**: Variance reduction from filtering
-
-### Comparing Configurations
-
-1. Run multiple tests with different feature combinations
-2. Click **Compare Configurations** to see side-by-side analysis
-3. Export results to JSON for detailed analysis
-
-### JSON Report Format
-
-Results are saved with detailed per-sample data:
-
-```json
-{
-  "test_name": "Config_Kalman + VelocityDeadZone + AdaptiveSmoothing",
-  "duration_ms": 10000,
-  "sample_count": 500,
-  "mean_error_pixels": 2.45,
-  "max_error_pixels": 8.92,
-  "std_dev_error": 1.87,
-  "mean_velocity": 0.42,
-  "jitter_reduction_percent": 73.2,
-  "feature_config": {
-    "UseKalman": true,
-    "UseAdaptiveSmoothing": true,
-    "UseVelocityDeadZone": true,
-    "Use3DGazeVector": false,
-    "UseConfidenceFiltering": true
-  },
-  "samples": [
-    {
-      "timestamp_ms": 20,
-      "raw_x": 512.5,
-      "raw_y": 384.2,
-      "filtered_x": 511.8,
-      "filtered_y": 384.1,
-      "confidence": "High",
-      "velocity": 0.35
-    },
-    ...
-  ]
-}
-```
-
-### Optimization Tips
-
-- **For quick/precise movements**: Lower smoothing + Kalman filter
-- **For steady targeting**: Velocity dead-zone + adaptive smoothing
-- **For head movement**: Enable 3D gaze vector projection
-- **For noisy tracking**: Increase measurement noise in adaptive config
+The app saves calibration coefficients locally, but does not save individual
+gaze samples or transmit them. Its SDK client connects locally to Beam, which
+has its own behavior and privacy settings.
 
 ## Code structure
 
@@ -209,14 +137,12 @@ Results are saved with detailed per-sample data:
 - `SingleInstance.cs` prevents simultaneous application instances.
 - `MainForm.cs` provides the interface and coordinates tracking and control.
 - `BeamTrackingClient.cs` connects to Beam and retrieves tracking data.
+- `CalibrationForm.cs` collects gaze and click pairs; `CalibrationModel.cs`
+  fits, applies, and saves the correction.
 - `CursorController.cs` integrates advanced filtering pipeline.
   - `KalmanFilter.cs` - Kalman filter implementation (1D and 2D)
-  - `ConfidenceFilter.cs` - Confidence-level evaluation
-  - `GazeVector3DProcessor.cs` - 3D gaze vector projection with head tracking
   - `AdaptiveFilterConfig.cs` - Adaptive smoothing by confidence
   - `VelocityDeadZone.cs` - Stationary gaze detection and drift reduction
-  - `GazeAccuracyTester.cs` - Accuracy measurement and reporting
-  - `AccuracyTestForm.cs` - Test UI and configuration
 - `WindowsInput.cs` handles the Windows hotkey, key state, and cursor APIs.
 - `AppSettings.cs`, `SettingsStore.cs`, and `SettingsForm.cs` define, persist,
   and edit configuration profiles.
@@ -225,18 +151,6 @@ Results are saved with detailed per-sample data:
   manages the keyboard hook and simulated left mouse button.
 
 Run the configuration checks with `dotnet run --project tests\SettingsTests.csproj`.
-
-## Performance Characteristics
-
-| Filter | Latency | Accuracy Gain | Stability | Best For |
-|--------|---------|---------------|-----------|----------|
-| Kalman | +2ms | +40-50% | 73% jitter reduction | General use |
-| Adaptive Smoothing | +0-5ms | +15-25% | Varies | Noisy conditions |
-| Velocity Dead-Zone | Negligible | +10-20% | ++ | UI targeting |
-| 3D Gaze Vector | +1ms | +20-30% | + | Head movement |
-| Confidence Filter | Negligible | +5-15% | + | Tracking stability |
-
-**All features combined** can improve accuracy by 50-70% with ~3-8ms additional latency.
 
 ## Next steps
 
