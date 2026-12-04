@@ -7,8 +7,8 @@ input device: keep a regular mouse available.
 ## Gaze processing
 
 The cursor pipeline supports a Kalman filter, confidence-dependent Kalman noise,
-and a velocity-based dead-zone. An optional 25-point calibration applies a
-screen-position-dependent correction before these filters.
+and a velocity-based dead-zone. Before these filters, use either a 25-point
+calibration or independent manual X and Y correction curves.
 
 ## Requirements
 
@@ -38,9 +38,11 @@ dotnet run -p:BeamSdkDir="C:\path\to\beam_eye_tracker_sdk-2.3.0"
 2. Select continuous movement or movement only while F9 is held.
 3. Press the pause/enable shortcut (F8 by default). In hold mode, hold F9 to move.
 4. Press the shortcut again to pause. Keyboard clicking is disabled by default;
-   enable it in Configuration to click and drag with the selected key.
+   enable it in General Settings to click and drag with the selected key.
 
-Select **Calibrate gaze...** to calibrate the screen containing the main window.
+The main window has three tabs: **Status** shows live gaze, tracking status and
+active settings; **Gaze Correction** edits correction; **General Settings**
+contains the remaining options. Cursor control pauses while configuring.
 
 Only one instance can run on the computer at a time. A second launch reports
 that the application is already running and exits after the message is dismissed.
@@ -50,43 +52,72 @@ control. When gaze is lost or samples stop arriving for the configured timeout
 (500 ms by default), movement and any simulated drag stop immediately.
 By default, movement automatically resumes if a fresh sample arrives within
 5 seconds of detecting the interruption. Press the pause shortcut while waiting
-to cancel, or change or disable automatic resume in Configuration. Longer
+to cancel, or change or disable automatic resume in General Settings. Longer
 interruptions require manually enabling control again. The displayed confidence describes tracking
 conditions, not measured gaze accuracy.
 
 ## Gaze calibration
 
-With Beam tracking active, select **Calibrate gaze...**. Cursor control is paused;
+On **Gaze Correction**, select **Calibrate correction** and, with Beam tracking
+active, select **Start calibration**. Cursor control is paused;
 use a physical mouse to click each of the 25 blue points while looking at it.
 Green points have already been recorded. Each click requires at least five fresh
 SDK samples from the preceding 100 ms; if fewer are available, the point stays
 blue and must be clicked again. Escape cancels without changing the existing
 calibration.
-Use **Clear gaze calibration...** to remove the saved correction.
 
 The app fits separate quadratic two-dimensional regressions for the horizontal
 and vertical offsets between the mean raw SDK gaze coordinates and the actual
 mouse click. It saves the coefficients locally in
-`%LOCALAPPDATA%\EyeTrackerMouse\calibration.json` and applies them immediately,
-before filtering. The reported RMS is the error on the same points used to fit
+`%LOCALAPPDATA%\EyeTrackerMouse\calibration.json`. The calibration is applied
+immediately if calibrated correction is already active. Otherwise select it
+and press **Apply**. The reported RMS is the error on the same points used to fit
 the model, not an independent accuracy measurement. Cursor control remains
 paused until manually enabled.
 
 After calibration, the optional **Gaze calibration overlay test** shows the same
 5×5 grid with the raw SDK gaze (orange cross) and corrected gaze (green ring),
 before cursor smoothing. Click a point to highlight it; press Escape to close.
-The test can also be opened from the main window while a valid calibration and
-Beam connection are available. Cursor control stays paused, and markers are
-hidden if gaze tracking is lost or stale.
+Open **Overlay test** from Gaze Correction to see the currently applied mode,
+not unapplied edits. It requires a Beam connection and, for calibrated mode, a
+valid calibration. Cursor control stays paused, and markers are hidden if gaze
+tracking is lost or stale.
 
 The correction applies only to gaze coordinates on the calibrated screen.
 Calibration is disabled if the display or virtual screen geometry changes;
 reconnect Beam and recalibrate for the new layout. An invalid or unsavable
 calibration is reported and does not replace the previous one.
 
+## Correction controls
+
+The calibrated preview shows the corrected screen grid and arrows from raw to
+corrected positions. The X and Y strength sliders independently scale the
+calibrated offset from 0% to 100%.
+
+**Manual curves** replace the calibrated correction. Each graph maps an SDK
+coordinate on the screen containing the main window to a corrected coordinate
+on that screen. Drag the red endpoints vertically to set output limits, and use
+the separate 0–100% expo sliders to amplify movement outward from the centre
+toward the chosen limits.
+The centre stays at 50%, even with different endpoint limits. At 0% expo the
+mapping is linear on each side; endpoints at 0% and 100% give the identity
+mapping. The dashed line shows identity and the blue line shows the correction:
+the horizontal axis is SDK gaze position and the vertical axis is cursor position.
+Starts must be at or below 50% and ends at or above 50%.
+
+Legacy negative expo values load as their absolute strength. A legacy manual
+profile whose endpoints do not surround 50% must be edited before it can be
+used with the fixed-centre curve.
+
+**Load**, **Save** and **Clear** operate on the selected correction mode;
+switching modes retains the other mode's edits. Load and Clear edit a draft;
+**Apply** activates the selected mode and saves the edits without restarting.
+Save exports the selected correction to a separate JSON file without applying
+it. The overlay displays the applied correction.
+
 ## Configuration
 
-Open **Configuration** to choose a pause key (F1-F12 except F9, A-Z, or 0-9),
+Open **General Settings** to choose a pause key (F1-F12 except F9, A-Z, or 0-9),
 optionally combined with Ctrl, Alt, and/or Shift. F9 remains the hold-to-move
 key. You can also set the default movement mode, smoothing, and tracking timeout.
 Configure automatic resume and its maximum interruption duration. For keyboard
@@ -110,22 +141,21 @@ Changing the movement mode on the main window is temporary.
 
 Use **Save As** to export the currently displayed settings to a JSON profile and
 **Load** to edit a saved profile. Loading or saving a profile does not apply it;
-select **Apply** to activate it and save it for startup. Close without applying
-to discard edits. Invalid files and unavailable shortcuts are reported without
+select **Apply** to activate it and save it for startup. General Settings profile
+loading does not change the correction controls. Invalid files and unavailable shortcuts are reported without
 silently replacing the active settings. If startup settings cannot be read,
 the app reports the error and uses defaults without changing the saved file.
 
 The active Kalman filter, its confidence-based adaptation, and the velocity
-dead-zone can be enabled independently in Configuration. When adaptation is
+dead-zone can be enabled independently in General Settings. When adaptation is
 off, the fixed Kalman process and measurement noise values are used; when it is
 on, the corresponding low, medium, and high confidence values are used instead.
 The dead-zone has a stationary threshold (pixels per millisecond) and a freeze
 strength from 0 to 1. Smoothing applies only when Kalman is off. Apply activates
 the selected values immediately, resets the filters, pauses cursor control for
 safety, and saves the values for startup.
-The gaze offset X and Y strength sliders independently scale the calibration
-correction from 0% (no correction on that axis) to 100% (full correction).
-They affect both cursor movement and the corrected marker in the overlay test.
+The applied correction affects both cursor movement and the corrected marker
+in the overlay test.
 
 The app saves calibration coefficients locally, but does not save individual
 gaze samples or transmit them. Its SDK client connects locally to Beam, which
@@ -139,6 +169,7 @@ has its own behavior and privacy settings.
 - `BeamTrackingClient.cs` connects to Beam and retrieves tracking data.
 - `CalibrationForm.cs` collects gaze and click pairs; `CalibrationModel.cs`
   fits, applies, and saves the correction.
+- `GazeCorrectionView.cs` displays the calibration grid and edits manual curves.
 - `CursorController.cs` integrates advanced filtering pipeline.
   - `KalmanFilter.cs` - Kalman filter implementation (1D and 2D)
   - `AdaptiveFilterConfig.cs` - Adaptive smoothing by confidence

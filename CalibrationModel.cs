@@ -147,13 +147,18 @@ internal static class CalibrationStore
     public static void Save(string path, CalibrationModel model)
     {
         model.Validate();
+        SaveText(path, JsonSerializer.Serialize(model, Options));
+    }
+
+    public static void SaveText(string path, string content)
+    {
         string fullPath = Path.GetFullPath(path);
         string directory = Path.GetDirectoryName(fullPath) ?? throw new InvalidDataException("Calibration path has no parent directory.");
         Directory.CreateDirectory(directory);
         string temporary = Path.Combine(directory, $".{Guid.NewGuid():N}.tmp");
         try
         {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(model, Options));
+            File.WriteAllText(temporary, content);
             File.Move(temporary, fullPath, true);
         }
         finally

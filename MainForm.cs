@@ -1,6 +1,7 @@
 using Eyeware.BeamEyeTracker;
 using System.ComponentModel;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using BeamPoint = Eyeware.BeamEyeTracker.Point;
 using PointF = System.Drawing.PointF;
 
@@ -15,10 +16,25 @@ internal sealed class MainForm : Form
     private readonly RadioButton hold = new() { Text = "Move only while F9 is held", AutoSize = true };
     private readonly Button toggle = new() { Text = "Enable cursor control (F8)", AutoSize = true };
     private readonly Button reconnect = new() { Text = "Connect to Beam", AutoSize = true };
-    private readonly Button settingsButton = new() { Text = "Configuration...", AutoSize = true };
     private readonly Button calibrationButton = new() { Text = "Calibrate gaze...", AutoSize = true };
     private readonly Button overlayButton = new() { Text = "Gaze calibration overlay test...", AutoSize = true };
-    private readonly Button clearCalibrationButton = new() { Text = "Clear gaze calibration...", AutoSize = true };
+    private readonly Label optionsStatus = new() { AutoSize = true, MaximumSize = new Size(1100, 0) };
+    private readonly RadioButton calibratedMode = new() { Text = "Calibrate correction", AutoSize = true };
+    private readonly RadioButton manualMode = new() { Text = "Manual curves", AutoSize = true };
+    private readonly TrackBar strengthX = new() { Minimum = 0, Maximum = 100, Value = 100, TickFrequency = 10, Width = 260 };
+    private readonly TrackBar strengthY = new() { Minimum = 0, Maximum = 100, Value = 100, TickFrequency = 10, Width = 260 };
+    private readonly TrackBar expoX = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, Width = 240 };
+    private readonly TrackBar expoY = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, Width = 240 };
+    private readonly Label strengthLabelX = new() { AutoSize = true };
+    private readonly Label strengthLabelY = new() { AutoSize = true };
+    private readonly Label expoLabelX = new() { AutoSize = true };
+    private readonly Label expoLabelY = new() { AutoSize = true };
+    private readonly GazeCorrectionView correctionPreview = new();
+    private readonly GazeCorrectionView manualXPreview = new() { Manual = true, Axis = "X" };
+    private readonly GazeCorrectionView manualYPreview = new() { Manual = true, Axis = "Y" };
+    private readonly FlowLayoutPanel calibratedControls = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+    private readonly FlowLayoutPanel manualControls = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+    private SettingsForm? embeddedSettings;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 20 };
     private readonly CursorController cursor = new();
     private readonly TrackingRecovery recovery = new();
@@ -29,6 +45,8 @@ internal sealed class MainForm : Form
     private CalibrationForm? calibrationForm;
     private GazeCalibrationOverlayForm? overlayForm;
     private CalibrationModel? calibration;
+    private CalibrationModel? calibrationDraft;
+    private bool calibrationDraftChanged;
     private long nextDisplayCheck;
     private bool enabled;
     private bool hotkeyRegistered;
@@ -43,9 +61,14 @@ internal sealed class MainForm : Form
     {
         keyboardClick = new KeyboardClick(CanClick, OnKeyboardClickError);
         Text = "Beam gaze mouse prototype";
-        ClientSize = new Size(800, 500);
+        ClientSize = new Size(1600, 1000);
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(700, 400);
+        var tabs = new TabControl { Dock = DockStyle.Fill };
+        var statusTab = new TabPage("Status");
+        var correctionTab = new TabPage("Gaze Correction");
+        var generalTab = new TabPage("General Settings");
+        tabs.TabPages.AddRange([statusTab, correctionTab, generalTab]);
         var layout = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -59,20 +82,25 @@ internal sealed class MainForm : Form
         layout.Controls.Add(hold);
         layout.Controls.Add(toggle);
         layout.Controls.Add(reconnect);
-        layout.Controls.Add(settingsButton);
-        layout.Controls.Add(calibrationButton);
-        layout.Controls.Add(overlayButton);
-        layout.Controls.Add(clearCalibrationButton);
         layout.Controls.Add(status);
         layout.Controls.Add(gazeStatus);
-        Controls.Add(layout);
+        layout.Controls.Add(optionsStatus);
+        statusTab.Controls.Add(layout);
+        CreateCorrectionUi(correctionTab);
+        embeddedSettings = new SettingsForm(settings, ApplySettings, true) { TopLevel = false, FormBorderStyle = FormBorderStyle.None, Dock = DockStyle.Fill };
+        generalTab.Controls.Add(embeddedSettings);
+        embeddedSettings.Show();
+        Controls.Add(tabs);
+        tabs.SelectedIndexChanged += (_, _) =>
+        {
+            settingsOpen = tabs.SelectedTab != statusTab;
+            if (settingsOpen) Pause("Cursor control paused while configuring.");
+        };
 
         toggle.Click += (_, _) => ToggleControl();
         reconnect.Click += (_, _) => Connect();
-        settingsButton.Click += (_, _) => OpenSettings();
         calibrationButton.Click += (_, _) => OpenCalibration();
         overlayButton.Click += (_, _) => OpenCalibrationOverlay();
-        clearCalibrationButton.Click += (_, _) => ClearCalibration();
         continuous.CheckedChanged += (_, _) => cursor.Reset();
         hold.CheckedChanged += (_, _) => cursor.Reset();
         timer.Tick += (_, _) => Poll();
@@ -102,6 +130,9 @@ internal sealed class MainForm : Form
                 MessageBox.Show(this, $"Could not load calibration: {ex.Message}\nGaze correction is disabled.",
                     "Calibration", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+            calibrationDraft = calibration;
+            embeddedSettings.SetValues(settings);
+            SyncCorrectionControls();
             UpdateSettingsUi();
             try
             {
@@ -128,6 +159,17 @@ internal sealed class MainForm : Form
     private void UpdateSettingsUi()
     {
         ThemeManager.Apply(this, settings.Theme);
+        embeddedSettings?.UpdateBaseSettings(settings);
+        optionsStatus.Text = $"Correction: {settings.CorrectionMode}  |  Offset X/Y: {settings.GazeOffsetStrengthX}% / {settings.GazeOffsetStrengthY}%\n" +
+            $"Manual X: {settings.ManualXStart}–{settings.ManualXEnd}%, expo {settings.ManualXExpo}  |  " +
+            $"Y: {settings.ManualYStart}–{settings.ManualYEnd}%, expo {settings.ManualYExpo}\n" +
+            $"Kalman: {settings.UseKalman}  |  Adaptive: {settings.UseAdaptiveSmoothing}  |  Dead-zone: {settings.UseVelocityDeadZone}\n" +
+            $"Kalman noise: {settings.KalmanProcessNoise} / {settings.KalmanMeasurementNoise}  |  " +
+            $"Adaptive process L/M/H: {settings.AdaptiveProcessNoiseLow}/{settings.AdaptiveProcessNoiseMedium}/{settings.AdaptiveProcessNoiseHigh}\n" +
+            $"Adaptive measurement L/M/H: {settings.AdaptiveMeasurementNoiseLow}/{settings.AdaptiveMeasurementNoiseMedium}/{settings.AdaptiveMeasurementNoiseHigh}  |  " +
+            $"Dead-zone: {settings.DeadZoneThreshold} px/ms, strength {settings.DeadZoneFreezeStrength}\n" +
+            $"Smoothing: {settings.Smoothing}  |  Tracking timeout: {settings.TrackingTimeoutMs} ms  |  Auto resume: {settings.AutoResume} ({settings.ResumeWindowMs} ms)\n" +
+            $"Default mode: {settings.DefaultMode}  |  Theme: {settings.Theme}  |  Keyboard click: {settings.KeyboardClickEnabled} ({settings.ClickKey})";
         instructions.Text = $"{settings.Shortcut} enables or pauses control. Keep a normal mouse available.\n" +
             (settings.KeyboardClickEnabled && keyboardClick.IsInstalled
                 ? $"{settings.ClickKey} performs a left click; hold it to drag."
@@ -138,16 +180,231 @@ internal sealed class MainForm : Form
         toggle.Text = $"Enable cursor control ({settings.Shortcut})";
     }
 
-    private void OpenSettings()
+    private void CreateCorrectionUi(TabPage tab)
     {
-        Pause("Cursor control paused while configuring.");
-        settingsOpen = true;
+        var layout = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
+            Padding = new Padding(16), AutoScroll = true
+        };
+        var modePanel = new FlowLayoutPanel { AutoSize = true };
+        modePanel.Controls.AddRange([calibratedMode, manualMode]);
+        layout.Controls.Add(modePanel);
+        var actions = new FlowLayoutPanel { AutoSize = true };
+        var load = new Button { Text = "📂 Load...", AutoSize = true };
+        var save = new Button { Text = "💾 Save...", AutoSize = true };
+        var clear = new Button { Text = "✖ Clear", AutoSize = true };
+        var apply = new Button { Text = "✓ Apply", AutoSize = true };
+        overlayButton.Text = "◉ Overlay test";
+        actions.Controls.AddRange([load, save, clear, apply, overlayButton]);
+        layout.Controls.Add(actions);
+        calibrationButton.Text = "▶ Start calibration";
+        calibratedControls.Controls.Add(calibrationButton);
+        calibratedControls.Controls.Add(strengthLabelX);
+        calibratedControls.Controls.Add(strengthX);
+        calibratedControls.Controls.Add(strengthLabelY);
+        calibratedControls.Controls.Add(strengthY);
+        correctionPreview.Size = new Size(640, 380);
+        calibratedControls.Controls.Add(correctionPreview);
+        layout.Controls.Add(calibratedControls);
+        manualControls.Controls.Add(new Label
+        {
+            Text = "Blue: corrected position   |   Dashed: no correction   |   Red: drag output limits\n" +
+                   "The centre stays at 50%. Expo moves gaze outward toward the chosen limits.",
+            AutoSize = true
+        });
+        var curves = new FlowLayoutPanel { AutoSize = true };
+        var xPanel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        var yPanel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        xPanel.Controls.AddRange([manualXPreview, expoLabelX, expoX]);
+        yPanel.Controls.AddRange([manualYPreview, expoLabelY, expoY]);
+        curves.Controls.AddRange([xPanel, yPanel]);
+        manualControls.Controls.Add(curves);
+        layout.Controls.Add(manualControls);
+        tab.Controls.Add(layout);
+
+        calibratedMode.CheckedChanged += (_, _) => RefreshCorrectionPreview();
+        manualMode.CheckedChanged += (_, _) => RefreshCorrectionPreview();
+        strengthX.ValueChanged += (_, _) => RefreshCorrectionPreview();
+        strengthY.ValueChanged += (_, _) => RefreshCorrectionPreview();
+        expoX.ValueChanged += (_, _) => RefreshCorrectionPreview();
+        expoY.ValueChanged += (_, _) => RefreshCorrectionPreview();
+        manualXPreview.CurveChanged += (_, _) => RefreshCorrectionPreview();
+        manualYPreview.CurveChanged += (_, _) => RefreshCorrectionPreview();
+        apply.Click += (_, _) => ApplyCorrection();
+        load.Click += (_, _) => LoadCorrection();
+        save.Click += (_, _) => SaveCorrection();
+        clear.Click += (_, _) =>
+        {
+            if (calibratedMode.Checked)
+            {
+                calibrationDraft = null;
+                calibrationDraftChanged = true;
+                RefreshCorrectionPreview();
+            }
+            else
+            {
+                manualXPreview.SetCurve(0, 100, 0);
+                manualYPreview.SetCurve(0, 100, 0);
+                expoX.Value = expoY.Value = 0;
+                RefreshCorrectionPreview();
+            }
+        };
+        SyncCorrectionControls();
+    }
+
+    private AppSettings CorrectionValues() => settings with
+    {
+        CorrectionMode = manualMode.Checked ? GazeCorrectionMode.Manual : GazeCorrectionMode.Calibrated,
+        GazeOffsetStrengthX = strengthX.Value, GazeOffsetStrengthY = strengthY.Value,
+        ManualXStart = manualXPreview.Start, ManualXEnd = manualXPreview.End, ManualXExpo = expoX.Value,
+        ManualYStart = manualYPreview.Start, ManualYEnd = manualYPreview.End, ManualYExpo = expoY.Value
+    };
+
+    private void SyncCorrectionControls()
+    {
+        manualXPreview.SetCurve(settings.ManualXStart, settings.ManualXEnd, settings.ManualXExpo);
+        manualYPreview.SetCurve(settings.ManualYStart, settings.ManualYEnd, settings.ManualYExpo);
+        strengthX.Value = settings.GazeOffsetStrengthX;
+        strengthY.Value = settings.GazeOffsetStrengthY;
+        expoX.Value = settings.ManualXExpo;
+        expoY.Value = settings.ManualYExpo;
+        calibratedMode.Checked = settings.CorrectionMode == GazeCorrectionMode.Calibrated;
+        manualMode.Checked = settings.CorrectionMode == GazeCorrectionMode.Manual;
+        RefreshCorrectionPreview();
+    }
+
+    private void RefreshCorrectionPreview()
+    {
+        calibratedControls.Visible = calibratedMode.Checked;
+        manualControls.Visible = manualMode.Checked;
+        strengthLabelX.Text = $"Gaze offset X strength: {strengthX.Value}%";
+        strengthLabelY.Text = $"Gaze offset Y strength: {strengthY.Value}%";
+        expoLabelX.Text = $"X outward expo: {expoX.Value}%";
+        expoLabelY.Text = $"Y outward expo: {expoY.Value}%";
+        manualXPreview.SetCurve(manualXPreview.Start, manualXPreview.End, expoX.Value);
+        manualYPreview.SetCurve(manualYPreview.Start, manualYPreview.End, expoY.Value);
+        correctionPreview.Calibration = calibrationDraft;
+        correctionPreview.Settings = CorrectionValues();
+        correctionPreview.Invalidate();
+    }
+
+    private sealed record ManualCurveProfile(
+        [property: JsonRequired] int Version,
+        [property: JsonRequired] int XStart,
+        [property: JsonRequired] int XEnd,
+        [property: JsonRequired] int XExpo,
+        [property: JsonRequired] int YStart,
+        [property: JsonRequired] int YEnd,
+        [property: JsonRequired] int YExpo);
+
+    private void LoadCorrection()
+    {
+        using var dialog = new OpenFileDialog { Filter = "JSON files (*.json)|*.json", Title = "Load gaze correction" };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
         try
         {
-            using var dialog = new SettingsForm(settings, ApplySettings);
-            dialog.ShowDialog(this);
+            if (calibratedMode.Checked)
+            {
+                var loaded = CalibrationStore.Load(dialog.FileName);
+                if (!IsCalibrationDisplayAvailable(loaded)) throw new InvalidDataException("Calibration does not match the current display layout.");
+                calibrationDraft = loaded;
+                calibrationDraftChanged = true;
+            }
+            else
+            {
+                var profile = JsonSerializer.Deserialize<ManualCurveProfile>(File.ReadAllText(dialog.FileName))
+                    ?? throw new InvalidDataException("Empty manual curve profile.");
+                if (profile.Version != 1) throw new InvalidDataException("Unsupported manual curve profile version.");
+                var candidate = settings with { CorrectionMode = GazeCorrectionMode.Manual,
+                    ManualXStart = profile.XStart, ManualXEnd = profile.XEnd, ManualXExpo = profile.XExpo,
+                    ManualYStart = profile.YStart, ManualYEnd = profile.YEnd, ManualYExpo = profile.YExpo };
+                candidate.Validate();
+                manualXPreview.SetCurve(profile.XStart, profile.XEnd, Math.Abs(profile.XExpo));
+                manualYPreview.SetCurve(profile.YStart, profile.YEnd, Math.Abs(profile.YExpo));
+                expoX.Value = Math.Abs(profile.XExpo);
+                expoY.Value = Math.Abs(profile.YExpo);
+            }
+            RefreshCorrectionPreview();
         }
-        finally { settingsOpen = false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or ArgumentException or NotSupportedException)
+        {
+            MessageBox.Show(this, $"Could not load gaze correction: {ex.Message}", "Gaze correction", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void SaveCorrection()
+    {
+        using var dialog = new SaveFileDialog { Filter = "JSON files (*.json)|*.json", DefaultExt = "json", Title = "Save gaze correction" };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            string path = Path.GetFullPath(dialog.FileName);
+            if (string.Equals(path, Path.GetFullPath(CalibrationStore.StartupPath), StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(path, Path.GetFullPath(SettingsStore.StartupPath), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Use Apply to save startup data; choose another file for export.");
+            if (calibratedMode.Checked)
+            {
+                if (calibrationDraft == null) throw new InvalidDataException("No calibration to save.");
+                CalibrationStore.Save(dialog.FileName, calibrationDraft);
+            }
+
+            else
+            {
+                var profile = new ManualCurveProfile(1, manualXPreview.Start, manualXPreview.End, expoX.Value,
+                    manualYPreview.Start, manualYPreview.End, expoY.Value);
+                File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(profile, new JsonSerializerOptions { WriteIndented = true }));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
+        {
+            MessageBox.Show(this, $"Could not save gaze correction: {ex.Message}", "Gaze correction", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void ApplyCorrection()
+    {
+        string? backup = null;
+        bool hadFile = false;
+        bool changedFile = false;
+        try
+        {
+            if (calibrationDraftChanged)
+            {
+                if (calibrationDraft != null && !IsCalibrationDisplayAvailable(calibrationDraft))
+                    throw new InvalidDataException("Calibration does not match the current display layout.");
+                hadFile = File.Exists(CalibrationStore.StartupPath);
+                if (hadFile) backup = File.ReadAllText(CalibrationStore.StartupPath);
+                if (calibrationDraft == null) File.Delete(CalibrationStore.StartupPath);
+                else CalibrationStore.Save(CalibrationStore.StartupPath, calibrationDraft);
+                changedFile = true;
+            }
+            string? error = ApplySettings(CorrectionValues());
+            if (error != null) throw new InvalidDataException(error);
+            if (calibrationDraftChanged)
+            {
+                calibration = calibrationDraft;
+                calibrationDraftChanged = false;
+                cursor.Reset();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
+        {
+            string message = $"Could not apply gaze correction: {ex.Message}";
+            if (changedFile)
+            {
+                try
+                {
+                    if (hadFile) CalibrationStore.SaveText(CalibrationStore.StartupPath, backup!);
+                    else File.Delete(CalibrationStore.StartupPath);
+                }
+                catch (Exception rollback) when (rollback is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    message += $"\nCould not restore the previous calibration file: {rollback.Message}";
+                }
+            }
+            MessageBox.Show(this, message, "Gaze correction", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private string? ApplySettings(AppSettings candidate)
@@ -273,6 +530,9 @@ internal sealed class MainForm : Form
                 if (trackingBounds != SystemInformation.VirtualScreen)
                 {
                     calibration = null;
+                    calibrationDraft = null;
+                    calibrationDraftChanged = false;
+                    RefreshCorrectionPreview();
                     hadFreshSample = false;
                     tracking.Dispose();
                     tracking = null;
@@ -294,12 +554,21 @@ internal sealed class MainForm : Form
                 if (calibration != null && !IsCalibrationDisplayAvailable(calibration))
                 {
                     calibration = null;
-                    Pause("Display layout changed. Gaze calibration is disabled; calibrate again.");
-                    if (overlayForm != null)
+                    if (settings.CorrectionMode == GazeCorrectionMode.Calibrated)
                     {
-                        timer.Stop();
-                        overlayForm.Abort("The calibrated display changed. Calibrate again.");
-                        timer.Start();
+                        Pause("Display layout changed. Gaze calibration is disabled; calibrate again.");
+                        if (overlayForm != null)
+                        {
+                            timer.Stop();
+                            overlayForm.Abort("The calibrated display changed. Calibrate again.");
+                            timer.Start();
+                        }
+                    }
+                    if (calibrationDraft != null && !IsCalibrationDisplayAvailable(calibrationDraft))
+                    {
+                        calibrationDraft = null;
+                        calibrationDraftChanged = false;
+                        RefreshCorrectionPreview();
                     }
                 }
                 if (calibrationForm != null && !calibrationForm.MatchesDisplay())
@@ -345,13 +614,17 @@ internal sealed class MainForm : Form
                     else Pause($"Tracking interruption was too long; press {settings.Shortcut} to resume.");
                 }
                 BeamPoint point = state.UnifiedScreenGaze.PointOfRegard;
-                gazeStatus.Text = $"Gaze: {point.X}, {point.Y}  |  Confidence: {state.UnifiedScreenGaze.Confidence}";
                 PointF raw = new(point.X, point.Y);
                 calibrationForm?.AddSample(lastNewSampleAt, raw);
-                if (calibration != null)
+                PointF corrected = raw;
+                if (settings.CorrectionMode == GazeCorrectionMode.Manual)
+                    corrected = GazeCorrectionView.CorrectManual(raw, Screen.FromControl(this).Bounds, settings);
+                else if (calibration != null)
+                    corrected = calibration.Correct(raw, settings.GazeOffsetStrengthX, settings.GazeOffsetStrengthY);
+                overlayForm?.UpdateGaze(raw, corrected);
+                gazeStatus.Text = $"SDK gaze: {raw.X:F0}, {raw.Y:F0}  |  Corrected: {corrected.X:F0}, {corrected.Y:F0}  |  Confidence: {state.UnifiedScreenGaze.Confidence}";
+                if (corrected != raw)
                 {
-                    PointF corrected = calibration.Correct(raw, settings.GazeOffsetStrengthX, settings.GazeOffsetStrengthY);
-                    overlayForm?.UpdateGaze(raw, corrected);
                     point = new BeamPoint((int)Math.Round(corrected.X), (int)Math.Round(corrected.Y));
                 }
                 if (enabled && (!hold.Checked || WindowsInput.IsMoveKeyDown()))
@@ -421,23 +694,6 @@ internal sealed class MainForm : Form
     private static bool IsCalibrationDisplayAvailable(CalibrationModel model) =>
         Screen.AllScreens.Any(screen => model.MatchesScreen(screen.DeviceName, screen.Bounds, SystemInformation.VirtualScreen));
 
-    private void ClearCalibration()
-    {
-        if (MessageBox.Show(this, "Remove the saved gaze calibration?", "Calibration",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-        try
-        {
-            File.Delete(CalibrationStore.StartupPath);
-            calibration = null;
-            Pause("Gaze calibration cleared. Cursor control is paused.");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            MessageBox.Show(this, $"Could not clear calibration: {ex.Message}\nThe current calibration has not been changed.",
-                "Calibration", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-    }
-
     private void OpenCalibration()
     {
         if (tracking == null || !hadFreshSample || Environment.TickCount64 - lastNewSampleAt > settings.TrackingTimeoutMs)
@@ -453,6 +709,7 @@ internal sealed class MainForm : Form
                 "Calibration", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
+        bool wasSettingsOpen = settingsOpen;
         settingsOpen = true;
         timer.Interval = 5;
         try
@@ -479,10 +736,17 @@ internal sealed class MainForm : Form
                 return;
             }
             calibration = dialog.Result;
+            calibrationDraft = calibration;
+            calibrationDraftChanged = false;
+            RefreshCorrectionPreview();
             cursor.Reset();
-            status.Text = $"Calibration applied. Fit RMS: {calibration.RootMeanSquareError:F1} px. Cursor control remains paused.";
+            status.Text = settings.CorrectionMode == GazeCorrectionMode.Calibrated
+                ? $"Calibration applied. Fit RMS: {calibration.RootMeanSquareError:F1} px. Cursor control remains paused."
+                : "Calibration saved. Select Calibrate correction and Apply to activate it.";
             if (MessageBox.Show(this,
-                    $"Calibration saved and applied.\nFit RMS error: {calibration.RootMeanSquareError:F1} px (training points).\n\nOpen the gaze calibration overlay test?",
+                    $"Calibration saved.\nFit RMS error: {calibration.RootMeanSquareError:F1} px (training points).\n" +
+                    (settings.CorrectionMode == GazeCorrectionMode.Manual ? "Manual correction remains active until you select Calibrate correction and Apply.\n" : "") +
+                    "\nOpen the overlay test for the currently applied correction?",
                     "Calibration", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
                 OpenCalibrationOverlay();
         }
@@ -490,13 +754,14 @@ internal sealed class MainForm : Form
         {
             calibrationForm = null;
             timer.Interval = 20;
-            settingsOpen = false;
+            settingsOpen = wasSettingsOpen;
         }
     }
 
     private void OpenCalibrationOverlay()
     {
-        if (calibration == null || !IsCalibrationDisplayAvailable(calibration))
+        if (settings.CorrectionMode == GazeCorrectionMode.Calibrated &&
+            (calibration == null || !IsCalibrationDisplayAvailable(calibration)))
         {
             MessageBox.Show(this, "A valid calibration for the current display is required.", "Gaze calibration overlay test",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -508,8 +773,10 @@ internal sealed class MainForm : Form
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        Screen? screen = Screen.AllScreens.FirstOrDefault(item =>
-            calibration.MatchesScreen(item.DeviceName, item.Bounds, SystemInformation.VirtualScreen));
+        Screen? screen = settings.CorrectionMode == GazeCorrectionMode.Manual
+            ? Screen.FromControl(this)
+            : Screen.AllScreens.FirstOrDefault(item =>
+                calibration != null && calibration.MatchesScreen(item.DeviceName, item.Bounds, SystemInformation.VirtualScreen));
         if (screen == null)
         {
             MessageBox.Show(this, "The calibrated screen is no longer available.", "Gaze calibration overlay test",

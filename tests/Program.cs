@@ -16,10 +16,13 @@ try
         AdaptiveProcessNoiseLow = 0.31m, AdaptiveProcessNoiseMedium = 0.16m, AdaptiveProcessNoiseHigh = 0.09m,
         AdaptiveMeasurementNoiseLow = 9m, AdaptiveMeasurementNoiseMedium = 6m, AdaptiveMeasurementNoiseHigh = 3m,
         DeadZoneThreshold = 0.7m, DeadZoneFreezeStrength = 0.8m,
-        GazeOffsetStrengthX = 25, GazeOffsetStrengthY = 75
+        GazeOffsetStrengthX = 25, GazeOffsetStrengthY = 75, CorrectionMode = GazeCorrectionMode.Manual,
+        ManualXStart = 10, ManualXEnd = 90, ManualXExpo = 50, ManualYStart = 5, ManualYEnd = 95, ManualYExpo = 25
     };
     SettingsStore.Save(profile, original);
     Check(SettingsStore.Load(profile) == original, "profile round-trip");
+    SettingsStore.Save(profile, original with { ManualYExpo = -25 });
+    Check(SettingsStore.Load(profile) == original, "legacy negative expo loads as outward strength");
     SettingsStore.Save(profile, AppSettings.CreateDefault());
     Check(SettingsStore.Load(profile) == AppSettings.CreateDefault(), "overwrite");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { PauseKey = Keys.F9 }), "reserved F9");
@@ -36,6 +39,9 @@ try
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { DeadZoneFreezeStrength = 1.01m }), "dead-zone strength bounds");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { GazeOffsetStrengthX = -1 }), "X offset strength lower bound");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { GazeOffsetStrengthY = 101 }), "Y offset strength upper bound");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ManualXStart = 90, ManualXEnd = 90 }), "manual endpoint ordering");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ManualXStart = 51 }), "manual endpoints must surround centre");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ManualYExpo = -101 }), "manual expo bounds");
     Check(SettingsStore.Load(profile) == AppSettings.CreateDefault(), "invalid save leaves existing file intact");
     string oldProfile = File.ReadAllText(profile);
     using (JsonDocument document = JsonDocument.Parse(oldProfile))
@@ -46,6 +52,7 @@ try
                 property.Name != "KeyboardClickEnabled" && property.Name != "ClickKey" &&
                 property.Name != "UseKalman" && property.Name != "UseAdaptiveSmoothing" && property.Name != "UseVelocityDeadZone" &&
                 property.Name != "GazeOffsetStrengthX" && property.Name != "GazeOffsetStrengthY" &&
+                property.Name != "CorrectionMode" && !property.Name.StartsWith("Manual") &&
                 !property.Name.StartsWith("Kalman") && !property.Name.StartsWith("Adaptive") &&
                 !property.Name.StartsWith("DeadZone")) oldSettings[property.Name] = property.Value.Clone();
         File.WriteAllText(profile, JsonSerializer.Serialize(oldSettings));
@@ -61,6 +68,28 @@ try
         "older profiles retain existing filter defaults");
     Check(old.GazeOffsetStrengthX == 100 && old.GazeOffsetStrengthY == 100,
         "older profiles retain full calibration correction");
+    Check(old.CorrectionMode == GazeCorrectionMode.Calibrated && old.ManualXStart == 0 &&
+          old.ManualXEnd == 100 && old.ManualYExpo == 0,
+        "older profiles use calibrated mode and identity manual curves");
+    Check(GazeCorrectionView.Map(0, 10, 80, 100) == 0.1 &&
+          GazeCorrectionView.Map(1, 10, 80, 100) == 0.8 &&
+          GazeCorrectionView.Map(0.5, 10, 80, 100) == 0.5,
+        "manual expo preserves endpoints and fixed centre even with asymmetric limits");
+    Check(GazeCorrectionView.Map(0.25, 0, 100, 0) == 0.25 &&
+          GazeCorrectionView.Map(0.25, 0, 100, 100) < 0.25 &&
+          GazeCorrectionView.Map(0.75, 0, 100, 100) > 0.75 &&
+          Math.Abs(GazeCorrectionView.Map(0.25, 0, 100, 100) +
+                   GazeCorrectionView.Map(0.75, 0, 100, 100) - 1) < 1e-10,
+        "expo amplifies symmetrically outward from the centre");
+    var manualSettings = original with { ManualXStart = 10, ManualXEnd = 90, ManualXExpo = 0,
+        ManualYStart = 20, ManualYEnd = 80, ManualYExpo = 100 };
+    var manualScreen = new Rectangle(-1000, 100, 1001, 801);
+    PointF mapped = GazeCorrectionView.CorrectManual(new PointF(-750, 300), manualScreen, manualSettings);
+    Check(Math.Abs(mapped.X - -700) < 0.01 &&
+          Math.Abs(mapped.Y - (100 + 800 * (0.5 - 0.3 * Math.Pow(0.5, 0.25)))) < 0.01,
+        "manual correction maps each axis independently with screen origin");
+    Check(GazeCorrectionView.CorrectManual(new PointF(10, 500), manualScreen, manualSettings) == new PointF(10, 500),
+        "manual correction leaves other screens unchanged");
     var window = new CalibrationSampleWindow();
     for (int i = 0; i < 4; i++) window.Add(1000 + i * 10, new PointF(i, i * 2));
     Check(!window.TryAverage(1040, out _), "calibration requires five recent samples");
@@ -215,13 +244,6 @@ try
             var deadZone = (CheckBox)FindControl(form, "Enable velocity dead-zone")!;
             var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
             NumericUpDown Field(string name) => (NumericUpDown)typeof(SettingsForm).GetField(name, flags)!.GetValue(form)!;
-            var xStrength = (TrackBar)typeof(SettingsForm).GetField("gazeOffsetStrengthX", flags)!.GetValue(form)!;
-            var yStrength = (TrackBar)typeof(SettingsForm).GetField("gazeOffsetStrengthY", flags)!.GetValue(form)!;
-            xStrength.Value = 35;
-            yStrength.Value = 80;
-            Check(FindControl(form, "Gaze offset X strength: 35%") != null &&
-                  FindControl(form, "Gaze offset Y strength: 80%") != null,
-                "offset sliders display their selected percentages");
             Check(!Field("kalmanProcessNoise").Enabled && Field("adaptiveProcessHigh").Enabled,
                 "adaptive settings select the active noise parameters");
             adaptive.Checked = false;
@@ -235,8 +257,7 @@ try
             Field("deadZoneThreshold").Value = 0.75m;
             var values = (AppSettings)typeof(SettingsForm).GetMethod("GetValues", flags)!.Invoke(form, null)!;
             Check(!values.UseKalman && !values.UseAdaptiveSmoothing && !values.UseVelocityDeadZone &&
-                  values.KalmanProcessNoise == 0.22m && values.DeadZoneThreshold == 0.75m &&
-                  values.GazeOffsetStrengthX == 35 && values.GazeOffsetStrengthY == 80,
+                  values.KalmanProcessNoise == 0.22m && values.DeadZoneThreshold == 0.75m,
                 "filter controls produce selected settings");
             var applyButton = (Button)FindControl(form, "Apply")!;
             form.Show();
@@ -296,6 +317,17 @@ try
             Check(calibrationForm.DialogResult == DialogResult.OK && calibrationForm.Result != null &&
                   calibrationForm.Result.RootMeanSquareError < 0.001,
                 "calibration UI collects all 25 clicks and fits the model");
+            using var curveView = new GazeCorrectionView { Manual = true };
+            curveView.Size = new Size(430, 280);
+            _ = curveView.Handle;
+            var down = typeof(GazeCorrectionView).GetMethod("OnMouseDown", flags)!;
+            var move = typeof(GazeCorrectionView).GetMethod("OnMouseMove", flags)!;
+            var up = typeof(GazeCorrectionView).GetMethod("OnMouseUp", flags)!;
+            down.Invoke(curveView, [new MouseEventArgs(MouseButtons.Left, 1, 48, 225, 0)]);
+            move.Invoke(curveView, [new MouseEventArgs(MouseButtons.Left, 0, 48, 128, 0)]);
+            up.Invoke(curveView, [new MouseEventArgs(MouseButtons.Left, 1, 48, 128, 0)]);
+            Check(curveView.Start >= 49 && curveView.Start <= 51 && curveView.End == 100,
+                "dragging the manual start endpoint updates the curve");
 
             using var overlay = new GazeCalibrationOverlayForm(screen);
             _ = overlay.Handle;

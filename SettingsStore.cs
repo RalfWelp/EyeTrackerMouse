@@ -21,7 +21,7 @@ internal static class SettingsStore
         AppSettings settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options)
             ?? throw new InvalidDataException("The configuration file is empty.");
         settings.Validate();
-        return settings;
+        return settings with { ManualXExpo = Math.Abs(settings.ManualXExpo), ManualYExpo = Math.Abs(settings.ManualYExpo) };
     }
 
     public static void Save(string path, AppSettings settings)

@@ -10,10 +10,6 @@ internal sealed class SettingsForm : Form
     private readonly CheckBox shift = new() { Text = "Shift", AutoSize = true };
     private readonly ComboBox mode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
     private readonly NumericUpDown smoothing = new() { Minimum = 0.01m, Maximum = 1m, DecimalPlaces = 2, Increment = 0.05m };
-    private readonly TrackBar gazeOffsetStrengthX = new() { Minimum = 0, Maximum = 100, Value = 100, TickFrequency = 10, Width = 260 };
-    private readonly TrackBar gazeOffsetStrengthY = new() { Minimum = 0, Maximum = 100, Value = 100, TickFrequency = 10, Width = 260 };
-    private readonly Label gazeOffsetLabelX = new() { Text = "Gaze offset X strength: 100%", AutoSize = true };
-    private readonly Label gazeOffsetLabelY = new() { Text = "Gaze offset Y strength: 100%", AutoSize = true };
     private readonly CheckBox useKalman = new() { Text = "Enable Kalman filter", AutoSize = true };
     private readonly CheckBox useAdaptive = new() { Text = "Adjust Kalman noise to tracking confidence", AutoSize = true };
     private readonly CheckBox useDeadZone = new() { Text = "Enable velocity dead-zone", AutoSize = true };
@@ -34,10 +30,12 @@ internal sealed class SettingsForm : Form
     private readonly CheckBox clickEnabled = new() { Text = "Enable keyboard left-click / drag", AutoSize = true };
     private readonly ComboBox clickKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
     private readonly Func<AppSettings, string?> apply;
+    private AppSettings baseSettings;
 
-    public SettingsForm(AppSettings settings, Func<AppSettings, string?> apply)
+    public SettingsForm(AppSettings settings, Func<AppSettings, string?> apply, bool embedded = false)
     {
         this.apply = apply;
+        baseSettings = settings;
         Text = "Configuration";
         ClientSize = new Size(500, 600);
         StartPosition = FormStartPosition.CenterParent;
@@ -56,10 +54,6 @@ internal sealed class SettingsForm : Form
         layout.Controls.Add(shortcuts);
         layout.Controls.Add(new Label { Text = "Default movement mode", AutoSize = true });
         layout.Controls.Add(mode);
-        layout.Controls.Add(gazeOffsetLabelX);
-        layout.Controls.Add(gazeOffsetStrengthX);
-        layout.Controls.Add(gazeOffsetLabelY);
-        layout.Controls.Add(gazeOffsetStrengthY);
         layout.Controls.Add(new Label { Text = "Smoothing when Kalman is off (0.01 = smoother, 1.00 = none)", AutoSize = true });
         layout.Controls.Add(smoothing);
         layout.Controls.Add(useKalman);
@@ -90,14 +84,12 @@ internal sealed class SettingsForm : Form
         var save = new Button { Text = "Save As...", AutoSize = true };
         var applyButton = new Button { Text = "Apply", AutoSize = true };
         var close = new Button { Text = "Close", AutoSize = true };
-        buttons.Controls.AddRange([load, save, applyButton, close]);
+        buttons.Controls.AddRange(embedded ? [load, save, applyButton] : [load, save, applyButton, close]);
         Controls.Add(layout);
         Controls.Add(buttons);
         useKalman.CheckedChanged += (_, _) => UpdateFilterControls();
         useAdaptive.CheckedChanged += (_, _) => UpdateFilterControls();
         useDeadZone.CheckedChanged += (_, _) => UpdateFilterControls();
-        gazeOffsetStrengthX.ValueChanged += (_, _) => gazeOffsetLabelX.Text = $"Gaze offset X strength: {gazeOffsetStrengthX.Value}%";
-        gazeOffsetStrengthY.ValueChanged += (_, _) => gazeOffsetLabelY.Text = $"Gaze offset Y strength: {gazeOffsetStrengthY.Value}%";
         SetValues(settings);
         ThemeManager.Apply(this, settings.Theme);
         load.Click += (_, _) => LoadProfile();
@@ -126,7 +118,7 @@ internal sealed class SettingsForm : Form
         deadZoneThreshold.Enabled = deadZoneFreeze.Enabled = useDeadZone.Checked;
     }
 
-    private void SetValues(AppSettings settings)
+    public void SetValues(AppSettings settings)
     {
         key.SelectedItem = settings.PauseKey;
         control.Checked = settings.Control;
@@ -134,8 +126,6 @@ internal sealed class SettingsForm : Form
         shift.Checked = settings.Shift;
         mode.SelectedIndex = settings.DefaultMode == MovementMode.Continuous ? 0 : 1;
         smoothing.Value = settings.Smoothing;
-        gazeOffsetStrengthX.Value = settings.GazeOffsetStrengthX;
-        gazeOffsetStrengthY.Value = settings.GazeOffsetStrengthY;
         useKalman.Checked = settings.UseKalman;
         useAdaptive.Checked = settings.UseAdaptiveSmoothing;
         useDeadZone.Checked = settings.UseVelocityDeadZone;
@@ -163,7 +153,7 @@ internal sealed class SettingsForm : Form
         if (key.SelectedItem is not Keys selectedKey || clickKey.SelectedItem is not Keys selectedClickKey ||
             mode.SelectedIndex < 0 || theme.SelectedIndex < 0)
             throw new InvalidDataException("Select the shortcut, click key, movement mode, and theme.");
-        var result = new AppSettings
+        var result = baseSettings with
         {
             Version = 1, PauseKey = selectedKey, Control = control.Checked, Alt = alt.Checked,
             Shift = shift.Checked, DefaultMode = mode.SelectedIndex == 0 ? MovementMode.Continuous : MovementMode.HoldF9,
@@ -177,8 +167,7 @@ internal sealed class SettingsForm : Form
             AdaptiveProcessNoiseLow = adaptiveProcessLow.Value, AdaptiveProcessNoiseMedium = adaptiveProcessMedium.Value,
             AdaptiveProcessNoiseHigh = adaptiveProcessHigh.Value, AdaptiveMeasurementNoiseLow = adaptiveMeasurementLow.Value,
             AdaptiveMeasurementNoiseMedium = adaptiveMeasurementMedium.Value, AdaptiveMeasurementNoiseHigh = adaptiveMeasurementHigh.Value,
-            DeadZoneThreshold = deadZoneThreshold.Value, DeadZoneFreezeStrength = deadZoneFreeze.Value,
-            GazeOffsetStrengthX = gazeOffsetStrengthX.Value, GazeOffsetStrengthY = gazeOffsetStrengthY.Value
+            DeadZoneThreshold = deadZoneThreshold.Value, DeadZoneFreezeStrength = deadZoneFreeze.Value
         };
         result.Validate();
         return result;
@@ -201,9 +190,10 @@ internal sealed class SettingsForm : Form
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         try
         {
-            if (string.Equals(Path.GetFullPath(dialog.FileName), Path.GetFullPath(SettingsStore.StartupPath),
-                    StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Use Apply to save the startup configuration; choose another file for a profile.");
+            string path = Path.GetFullPath(dialog.FileName);
+            if (string.Equals(path, Path.GetFullPath(SettingsStore.StartupPath), StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(path, Path.GetFullPath(CalibrationStore.StartupPath), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Use Apply to save startup data; choose another file for a profile.");
             SettingsStore.Save(dialog.FileName, GetValues());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
@@ -221,12 +211,14 @@ internal sealed class SettingsForm : Form
             else
             {
                 ThemeManager.Apply(this, GetValues().Theme);
-                MessageBox.Show(this, "Settings applied and saved for the next startup.", "Configuration");
             }
         }
         catch (InvalidDataException ex)
         {
             MessageBox.Show(this, ex.Message, "Configuration", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+
     }
+
+    public void UpdateBaseSettings(AppSettings settings) => baseSettings = settings;
 }

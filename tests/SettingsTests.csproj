@@ -17,5 +17,6 @@
     <Compile Include="..\CalibrationModel.cs" Link="CalibrationModel.cs" />
     <Compile Include="..\CalibrationForm.cs" Link="CalibrationForm.cs" />
     <Compile Include="..\GazeCalibrationOverlayForm.cs" Link="GazeCalibrationOverlayForm.cs" />
+    <Compile Include="..\GazeCorrectionView.cs" Link="GazeCorrectionView.cs" />
   </ItemGroup>
 </Project>

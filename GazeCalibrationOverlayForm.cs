@@ -34,7 +34,7 @@ internal sealed class GazeCalibrationOverlayForm : Form
     {
         rawGaze = raw;
         correctedGaze = corrected;
-        string outsideScreen = Bounds.Contains(Point.Round(raw)) ? "" : "    Outside calibrated screen: no correction";
+        string outsideScreen = Bounds.Contains(Point.Round(raw)) ? "" : "    Outside correction screen: no correction";
         trackingMessage = $"Raw: {raw.X:F0}, {raw.Y:F0}    Corrected: {corrected.X:F0}, {corrected.Y:F0}{outsideScreen}";
         Invalidate();
     }
