@@ -4,10 +4,12 @@ namespace EyeTrackerMouse;
 
 internal sealed class GazeCorrectionView : Control
 {
+    private const double MinimumPlotGain = 1.0;
+    private const double MaximumPlotGain = 2.0;
     private bool draggingStart;
     private bool dragging;
-    private int start;
-    private int end = 100;
+    private int leftGainPercent = 100;
+    private int rightGainPercent = 100;
     private int expo;
 
     public event EventHandler? CurveChanged;
@@ -19,8 +21,8 @@ internal sealed class GazeCorrectionView : Control
     public CalibrationModel? Calibration { get; set; }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public AppSettings Settings { get; set; } = AppSettings.CreateDefault();
-    public int Start => start;
-    public int End => end;
+    public int LeftGainPercent => leftGainPercent;
+    public int RightGainPercent => rightGainPercent;
     public int Expo => expo;
 
     public GazeCorrectionView()
@@ -32,21 +34,26 @@ internal sealed class GazeCorrectionView : Control
         ForeColor = Color.Black;
     }
 
-    public void SetCurve(int startValue, int endValue, int expoValue)
+    public void SetCurve(int leftGainValue, int rightGainValue, int expoValue)
     {
-        start = startValue;
-        end = endValue;
+        leftGainPercent = leftGainValue;
+        rightGainPercent = rightGainValue;
         expo = expoValue;
         Invalidate();
     }
 
-    public static double Map(double input, int start, int end, int expo)
+    public static double Multiplier(double input, int leftGainPercent, int rightGainPercent, int expo)
     {
         double t = Math.Clamp(input, 0, 1);
-        double distance = Math.Pow(Math.Abs(2 * t - 1), Math.Pow(4, -Math.Abs(expo) / 100.0));
-        return t < 0.5
-            ? (50 - (50 - start) * distance) / 100.0
-            : (50 + (end - 50) * distance) / 100.0;
+        double distance = Math.Abs(2 * t - 1);
+        double edgeGain = (t < 0.5 ? leftGainPercent : rightGainPercent) / 100.0;
+        return 1 + (edgeGain - 1) * Math.Pow(distance, Math.Pow(4, expo / 100.0));
+    }
+
+    public static double MapPosition(double input, int leftGainPercent, int rightGainPercent, int expo)
+    {
+        double t = Math.Clamp(input, 0, 1);
+        return 0.5 + (t - 0.5) * Multiplier(t, leftGainPercent, rightGainPercent, expo);
     }
 
     public static PointF CorrectManual(PointF point, Rectangle screen, AppSettings settings)
@@ -55,14 +62,18 @@ internal sealed class GazeCorrectionView : Control
         if (screen.Width < 2 || screen.Height < 2) throw new InvalidDataException("Screen is too small for manual correction.");
         double x = (point.X - screen.Left) / (screen.Width - 1.0);
         double y = (point.Y - screen.Top) / (screen.Height - 1.0);
-        return new PointF((float)(screen.Left + Map(x, settings.ManualXStart, settings.ManualXEnd, settings.ManualXExpo) * (screen.Width - 1)),
-            (float)(screen.Top + Map(y, settings.ManualYStart, settings.ManualYEnd, settings.ManualYExpo) * (screen.Height - 1)));
+        double correctedX = MapPosition(x, settings.ManualXLeftGainPercent, settings.ManualXRightGainPercent, settings.ManualXExpo);
+        double correctedY = MapPosition(y, settings.ManualYLeftGainPercent, settings.ManualYRightGainPercent, settings.ManualYExpo);
+        return new PointF(
+            (float)(screen.Left + Math.Clamp(correctedX, 0, 1) * (screen.Width - 1)),
+            (float)(screen.Top + Math.Clamp(correctedY, 0, 1) * (screen.Height - 1)));
     }
 
     private Rectangle Plot => Manual
         ? new Rectangle(48, 30, Math.Max(1, ClientSize.Width - 68), Math.Max(1, ClientSize.Height - 85))
         : new Rectangle(45, 28, Math.Max(1, ClientSize.Width - 65), Math.Max(1, ClientSize.Height - 55));
     private PointF PlotPoint(double x, double y) => new(Plot.Left + (float)x * Plot.Width, Plot.Bottom - (float)y * Plot.Height);
+    private static double GainToPlotY(double gain) => (gain - MinimumPlotGain) / (MaximumPlotGain - MinimumPlotGain);
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -76,27 +87,36 @@ internal sealed class GazeCorrectionView : Control
         g.DrawRectangle(frame, Plot);
         if (Manual)
         {
-            g.DrawString($"{Axis}: cursor position (%)", Font, text, 4, 4);
+            g.DrawString($"{Axis} gain curve", Font, text, 4, 4);
             using var guide = new Pen(Color.Gray) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dot };
-            foreach (double value in new[] { 0.0, 0.5, 1.0 })
+            foreach (double input in new[] { 0.0, 0.5, 1.0 })
             {
-                PointF horizontal = PlotPoint(0, value);
-                PointF vertical = PlotPoint(value, 0);
-                g.DrawLine(guide, PlotPoint(0, value), PlotPoint(1, value));
-                g.DrawLine(guide, PlotPoint(value, 0), PlotPoint(value, 1));
-                TextRenderer.DrawText(g, $"{value * 100:0}", Font,
-                    new Rectangle(0, (int)horizontal.Y - Font.Height / 2, Plot.Left - 5, Font.Height),
+                g.DrawLine(guide, PlotPoint(input, 0), PlotPoint(input, 1));
+                var tick = new Rectangle((int)PlotPoint(input, 0).X - 22, Plot.Bottom + 3, 44, Font.Height);
+                TextRenderer.DrawText(g, $"{input * 100:0}", Font,
+                    tick, ForeColor, TextFormatFlags.HorizontalCenter);
+            }
+            foreach (double multiplier in new[] { 1.0, 1.5, 2.0 })
+            {
+                double y = GainToPlotY(multiplier);
+                g.DrawLine(guide, PlotPoint(0, y), PlotPoint(1, y));
+                int labelY = (int)PlotPoint(0, y).Y - Font.Height / 2;
+                if (multiplier == MinimumPlotGain) labelY = Plot.Bottom - Font.Height;
+                TextRenderer.DrawText(g, $"{multiplier:0.0}×", Font,
+                    new Rectangle(0, labelY, Plot.Left - 5, Font.Height),
                     ForeColor, TextFormatFlags.Right);
-                TextRenderer.DrawText(g, $"{value * 100:0}", Font,
-                    new Rectangle((int)vertical.X - 20, Plot.Bottom + 3, 40, Font.Height),
-                    ForeColor, TextFormatFlags.HorizontalCenter);
             }
             neutral.DashStyle = System.Drawing.Drawing2D.DashStyle.Dash;
-            g.DrawLine(neutral, PlotPoint(0, 0), PlotPoint(1, 1));
-            var points = Enumerable.Range(0, 101).Select(i => PlotPoint(i / 100.0, Map(i / 100.0, start, end, expo))).ToArray();
+            g.DrawLine(neutral, PlotPoint(0, GainToPlotY(1)), PlotPoint(1, GainToPlotY(1)));
+            var points = Enumerable.Range(0, 101)
+                .Select(i => PlotPoint(i / 100.0,
+                    GainToPlotY(Multiplier(i / 100.0, leftGainPercent, rightGainPercent, expo))))
+                .ToArray();
             g.DrawLines(curve, points);
             foreach (PointF p in new[] { points[0], points[^1] })
                 g.FillEllipse(Brushes.OrangeRed, p.X - 6, p.Y - 6, 12, 12);
+            PointF center = PlotPoint(0.5, GainToPlotY(1));
+            g.FillEllipse(Brushes.Goldenrod, center.X - 4, center.Y - 4, 8, 8);
             g.DrawString("SDK gaze position (%) →", Font, text, Plot.Left, Plot.Bottom + Font.Height + 4);
         }
         else
@@ -135,8 +155,8 @@ internal sealed class GazeCorrectionView : Control
     {
         base.OnMouseDown(e);
         if (!Manual || e.Button != MouseButtons.Left) return;
-        PointF p0 = PlotPoint(0, start / 100.0);
-        PointF p1 = PlotPoint(1, end / 100.0);
+        PointF p0 = PlotPoint(0, GainToPlotY(leftGainPercent / 100.0));
+        PointF p1 = PlotPoint(1, GainToPlotY(rightGainPercent / 100.0));
         if (Math.Abs(e.X - p0.X) <= 12 && Math.Abs(e.Y - p0.Y) <= 12) { dragging = true; draggingStart = true; }
         else if (Math.Abs(e.X - p1.X) <= 12 && Math.Abs(e.Y - p1.Y) <= 12) { dragging = true; draggingStart = false; }
         if (dragging) Capture = true;
@@ -146,9 +166,11 @@ internal sealed class GazeCorrectionView : Control
     {
         base.OnMouseMove(e);
         if (!dragging || !Capture) return;
-        int value = Math.Clamp((int)Math.Round((Plot.Bottom - e.Y) * 100.0 / Plot.Height), 0, 100);
-        if (draggingStart) start = Math.Min(value, Math.Min(50, end - 1));
-        else end = Math.Max(value, Math.Max(50, start + 1));
+        double gain = MinimumPlotGain + (Plot.Bottom - e.Y) / (double)Plot.Height *
+            (MaximumPlotGain - MinimumPlotGain);
+        int value = Math.Clamp((int)Math.Round(gain * 100), 100, 200);
+        if (draggingStart) leftGainPercent = value;
+        else rightGainPercent = value;
         Invalidate();
         CurveChanged?.Invoke(this, EventArgs.Empty);
     }

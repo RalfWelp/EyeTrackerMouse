@@ -1,4 +1,7 @@
+using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using EyeTrackerMouse;
 
 string directory = Path.Combine(Path.GetTempPath(), $"eyetracker-settings-test-{Guid.NewGuid():N}");
@@ -17,12 +20,30 @@ try
         AdaptiveMeasurementNoiseLow = 9m, AdaptiveMeasurementNoiseMedium = 6m, AdaptiveMeasurementNoiseHigh = 3m,
         DeadZoneThreshold = 0.7m, DeadZoneFreezeStrength = 0.8m,
         GazeOffsetStrengthX = 25, GazeOffsetStrengthY = 75, CorrectionMode = GazeCorrectionMode.Manual,
-        ManualXStart = 10, ManualXEnd = 90, ManualXExpo = 50, ManualYStart = 5, ManualYEnd = 95, ManualYExpo = 25
+        ManualXLeftGainPercent = 125, ManualXRightGainPercent = 140, ManualXExpo = 50,
+        ManualYLeftGainPercent = 110, ManualYRightGainPercent = 200, ManualYExpo = 25
     };
     SettingsStore.Save(profile, original);
     Check(SettingsStore.Load(profile) == original, "profile round-trip");
-    SettingsStore.Save(profile, original with { ManualYExpo = -25 });
-    Check(SettingsStore.Load(profile) == original, "legacy negative expo loads as outward strength");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ManualYExpo = -25 }),
+        "expo must increase outward");
+    JsonObject legacySettings = JsonNode.Parse(File.ReadAllText(profile))!.AsObject();
+    legacySettings.Remove("ManualXLeftGainPercent");
+    legacySettings.Remove("ManualXRightGainPercent");
+    legacySettings.Remove("ManualYLeftGainPercent");
+    legacySettings.Remove("ManualYRightGainPercent");
+    legacySettings["ManualXStart"] = 0;
+    legacySettings["ManualXEnd"] = 100;
+    legacySettings["ManualYStart"] = 0;
+    legacySettings["ManualYEnd"] = 100;
+    legacySettings["ManualXExpo"] = -25;
+    legacySettings["ManualYExpo"] = -50;
+    File.WriteAllText(profile, legacySettings.ToJsonString());
+    AppSettings migrated = SettingsStore.Load(profile);
+    Check(migrated.ManualXLeftGainPercent == 100 && migrated.ManualXRightGainPercent == 100 &&
+          migrated.ManualYLeftGainPercent == 100 && migrated.ManualYRightGainPercent == 100 &&
+          migrated.ManualXExpo == 25 && migrated.ManualYExpo == 50,
+        "legacy manual settings migrate to valid outward gain curves");
     SettingsStore.Save(profile, AppSettings.CreateDefault());
     Check(SettingsStore.Load(profile) == AppSettings.CreateDefault(), "overwrite");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { PauseKey = Keys.F9 }), "reserved F9");
@@ -39,8 +60,8 @@ try
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { DeadZoneFreezeStrength = 1.01m }), "dead-zone strength bounds");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { GazeOffsetStrengthX = -1 }), "X offset strength lower bound");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { GazeOffsetStrengthY = 101 }), "Y offset strength upper bound");
-    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ManualXStart = 90, ManualXEnd = 90 }), "manual endpoint ordering");
-    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ManualXStart = 51 }), "manual endpoints must surround centre");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ManualXLeftGainPercent = 99 }), "manual gain lower bound");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ManualYRightGainPercent = 201 }), "manual gain upper bound");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ManualYExpo = -101 }), "manual expo bounds");
     Check(SettingsStore.Load(profile) == AppSettings.CreateDefault(), "invalid save leaves existing file intact");
     string oldProfile = File.ReadAllText(profile);
@@ -68,26 +89,88 @@ try
         "older profiles retain existing filter defaults");
     Check(old.GazeOffsetStrengthX == 100 && old.GazeOffsetStrengthY == 100,
         "older profiles retain full calibration correction");
-    Check(old.CorrectionMode == GazeCorrectionMode.Calibrated && old.ManualXStart == 0 &&
-          old.ManualXEnd == 100 && old.ManualYExpo == 0,
-        "older profiles use calibrated mode and identity manual curves");
-    Check(GazeCorrectionView.Map(0, 10, 80, 100) == 0.1 &&
-          GazeCorrectionView.Map(1, 10, 80, 100) == 0.8 &&
-          GazeCorrectionView.Map(0.5, 10, 80, 100) == 0.5,
-        "manual expo preserves endpoints and fixed centre even with asymmetric limits");
-    Check(GazeCorrectionView.Map(0.25, 0, 100, 0) == 0.25 &&
-          GazeCorrectionView.Map(0.25, 0, 100, 100) < 0.25 &&
-          GazeCorrectionView.Map(0.75, 0, 100, 100) > 0.75 &&
-          Math.Abs(GazeCorrectionView.Map(0.25, 0, 100, 100) +
-                   GazeCorrectionView.Map(0.75, 0, 100, 100) - 1) < 1e-10,
-        "expo amplifies symmetrically outward from the centre");
-    var manualSettings = original with { ManualXStart = 10, ManualXEnd = 90, ManualXExpo = 0,
-        ManualYStart = 20, ManualYEnd = 80, ManualYExpo = 100 };
+    Check(old.CorrectionMode == GazeCorrectionMode.Calibrated && old.ManualXLeftGainPercent == 100 &&
+          old.ManualXRightGainPercent == 100 && old.ManualYExpo == 0,
+        "older profiles use calibrated mode and identity manual gain curves");
+    Check(FilenameFormats.Timestamp(new DateTime(2025, 2, 3, 4, 5, 6)) == "2025_02_03_04_05_06",
+        "timestamp filenames use the requested invariant format");
+    string recordingDirectory = Path.Combine(directory, "recordings");
+    var recordingMetadata = new GazeRecordingMetadata(
+        "session", 1, "test-session", DateTimeOffset.UtcNow, Stopwatch.Frequency,
+        Stopwatch.GetTimestamp(), "ReceivingTrackingData", new Rectangle(0, 0, 1920, 1080),
+        AppSettings.CreateDefault(), null);
+    GazeRecorder recorder = await GazeRecorder.StartAsync(recordingDirectory, recordingMetadata);
+    for (int i = 1; i <= 3; i++)
+    {
+        var sample = new GazeSample(
+            "sample", i, Stopwatch.GetTimestamp(), i / 60.0, i / 60.0, i * 10, i * 20,
+            i * 10 + 1, i * 20 + 1, "High",
+            new GazeHeadPoseSample("Medium", 7, 1, 2, 3, [1, 0, 0, 0, 1, 0, 0, 0, 1]));
+        Check(recorder.TryRecordSample(sample), $"queue gaze sample {i}");
+    }
+    Check(recorder.TryRecordStatus(new GazeStatusSample("status", 4, Stopwatch.GetTimestamp(), "NotReceivingTrackingData")),
+        "queue tracking status change");
+    await recorder.StopAsync();
+    string recordingPath = recorder.CurrentPath ?? throw new Exception("Recorder has no output path.");
+    string[] recordingLines = await File.ReadAllLinesAsync(recordingPath);
+    using (JsonDocument header = JsonDocument.Parse(recordingLines[0]))
+    using (JsonDocument firstSample = JsonDocument.Parse(recordingLines[1]))
+    using (JsonDocument summary = JsonDocument.Parse(recordingLines[^1]))
+    {
+        Check(recorder.IsFinalized && !recordingPath.EndsWith(".partial", StringComparison.Ordinal) &&
+              recordingLines.Length == 6 && header.RootElement.GetProperty("kind").GetString() == "session" &&
+              firstSample.RootElement.GetProperty("sequence").GetInt64() == 1 &&
+              recordingLines[4].Contains("NotReceivingTrackingData", StringComparison.Ordinal) &&
+              summary.RootElement.GetProperty("samplesWritten").GetInt64() == 3 &&
+              summary.RootElement.GetProperty("statusChangesWritten").GetInt64() == 1,
+            "gaze recorder writes ordered JSONL metadata, samples, status changes, and a drained summary");
+    }
+    Check(Regex.IsMatch(Path.GetFileName(recordingPath),
+            @"^\d{4}_\d{2}_\d{2}_\d{2}_\d{2}_\d{2}(?:_\d{3})?\.jsonl$"),
+        "gaze recordings use timestamped filenames");
+    GazeRecorder secondRecorder = await GazeRecorder.StartAsync(recordingDirectory, recordingMetadata);
+    await secondRecorder.StopAsync();
+    Check(!string.Equals(recordingPath, secondRecorder.CurrentPath, StringComparison.OrdinalIgnoreCase),
+        "same-time recordings never overwrite an existing file");
+    string fileAsDirectory = Path.Combine(directory, "not-a-directory");
+    File.WriteAllText(fileAsDirectory, "occupied");
+    try
+    {
+        await GazeRecorder.StartAsync(fileAsDirectory, recordingMetadata);
+        throw new Exception("Expected recording startup to report an invalid directory.");
+    }
+    catch (IOException)
+    {
+        Check(true, "recording startup reports directory errors");
+    }
+    Check(GazeCorrectionView.Multiplier(0.5, 200, 200, 100) == 1 &&
+          GazeCorrectionView.Multiplier(0, 200, 200, 100) == 2 &&
+          GazeCorrectionView.Multiplier(1, 200, 200, 100) == 2,
+        "manual gain is 1.0 at centre and reaches its endpoint multiplier");
+    double innerExpoIncrease = GazeCorrectionView.Multiplier(0.75, 200, 200, 100) -
+                               GazeCorrectionView.Multiplier(0.5, 200, 200, 100);
+    double outerExpoIncrease = GazeCorrectionView.Multiplier(0.9, 200, 200, 100) -
+                               GazeCorrectionView.Multiplier(0.75, 200, 200, 100);
+    Check(outerExpoIncrease > innerExpoIncrease &&
+          GazeCorrectionView.Multiplier(0.75, 200, 200, 100) <
+          GazeCorrectionView.Multiplier(0.75, 200, 200, 0),
+        "expo makes gain increase more sharply toward the edge");
+    Check(Math.Abs(GazeCorrectionView.MapPosition(0, 200, 200, 0) + 0.5) < 1e-10 &&
+          Math.Abs(GazeCorrectionView.MapPosition(1, 200, 200, 0) - 1.5) < 1e-10 &&
+          GazeCorrectionView.MapPosition(0.5, 200, 200, 100) == 0.5,
+        "gain maps around the fixed centre and permits positions beyond 0–100%");
+    var manualSettings = original with
+    {
+        ManualXLeftGainPercent = 200, ManualXRightGainPercent = 125, ManualXExpo = 0,
+        ManualYLeftGainPercent = 125, ManualYRightGainPercent = 200, ManualYExpo = 100
+    };
     var manualScreen = new Rectangle(-1000, 100, 1001, 801);
     PointF mapped = GazeCorrectionView.CorrectManual(new PointF(-750, 300), manualScreen, manualSettings);
-    Check(Math.Abs(mapped.X - -700) < 0.01 &&
-          Math.Abs(mapped.Y - (100 + 800 * (0.5 - 0.3 * Math.Pow(0.5, 0.25)))) < 0.01,
+    Check(Math.Abs(mapped.X - -875) < 0.01 && Math.Abs(mapped.Y - 296.875) < 0.01,
         "manual correction maps each axis independently with screen origin");
+    Check(GazeCorrectionView.CorrectManual(new PointF(-1000, 900), manualScreen, manualSettings) ==
+          new PointF(-1000, 900),
+        "manual gain clamps amplified output to the active screen");
     Check(GazeCorrectionView.CorrectManual(new PointF(10, 500), manualScreen, manualSettings) == new PointF(10, 500),
         "manual correction leaves other screens unchanged");
     var window = new CalibrationSampleWindow();
@@ -323,11 +406,20 @@ try
             var down = typeof(GazeCorrectionView).GetMethod("OnMouseDown", flags)!;
             var move = typeof(GazeCorrectionView).GetMethod("OnMouseMove", flags)!;
             var up = typeof(GazeCorrectionView).GetMethod("OnMouseUp", flags)!;
-            down.Invoke(curveView, [new MouseEventArgs(MouseButtons.Left, 1, 48, 225, 0)]);
-            move.Invoke(curveView, [new MouseEventArgs(MouseButtons.Left, 0, 48, 128, 0)]);
-            up.Invoke(curveView, [new MouseEventArgs(MouseButtons.Left, 1, 48, 128, 0)]);
-            Check(curveView.Start >= 49 && curveView.Start <= 51 && curveView.End == 100,
-                "dragging the manual start endpoint updates the curve");
+            Rectangle plot = (Rectangle)typeof(GazeCorrectionView).GetProperty("Plot", flags)!.GetValue(curveView)!;
+            int handleY = plot.Bottom - (int)Math.Round((1.0 - 1.0) * plot.Height / (2.0 - 1.0));
+            int targetY = plot.Bottom - (int)Math.Round((1.25 - 1.0) * plot.Height / (2.0 - 1.0));
+            down.Invoke(curveView, [new MouseEventArgs(MouseButtons.Left, 1, plot.Left, handleY, 0)]);
+            move.Invoke(curveView, [new MouseEventArgs(MouseButtons.Left, 0, plot.Left, targetY, 0)]);
+            up.Invoke(curveView, [new MouseEventArgs(MouseButtons.Left, 1, plot.Left, targetY, 0)]);
+            Check(curveView.LeftGainPercent >= 124 && curveView.LeftGainPercent <= 126 &&
+                  curveView.RightGainPercent == 100,
+                "dragging a manual gain endpoint updates its multiplier");
+            curveView.SetCurve(200, 200, 100);
+            using var curveImage = new Bitmap(curveView.Width, curveView.Height);
+            curveView.DrawToBitmap(curveImage, curveView.ClientRectangle);
+            Check(curveImage.GetPixel(plot.Left, plot.Top).ToArgb() == Color.OrangeRed.ToArgb(),
+                "gain chart renders the full 2.0x scale");
 
             using var overlay = new GazeCalibrationOverlayForm(screen);
             _ = overlay.Handle;
@@ -366,7 +458,7 @@ try
 finally
 {
     if (File.Exists(profile)) File.Delete(profile);
-    Directory.Delete(directory);
+    Directory.Delete(directory, recursive: true);
 }
 
 static void Check(bool condition, string name)

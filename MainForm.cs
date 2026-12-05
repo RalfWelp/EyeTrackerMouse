@@ -1,5 +1,6 @@
 using Eyeware.BeamEyeTracker;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BeamPoint = Eyeware.BeamEyeTracker.Point;
@@ -16,6 +17,11 @@ internal sealed class MainForm : Form
     private readonly RadioButton hold = new() { Text = "Move only while F9 is held", AutoSize = true };
     private readonly Button toggle = new() { Text = "Enable cursor control (F8)", AutoSize = true };
     private readonly Button reconnect = new() { Text = "Connect to Beam", AutoSize = true };
+    private readonly TextBox recordingDirectory = new() { Width = 560 };
+    private readonly Button browseRecordingDirectory = new() { Text = "Browse...", AutoSize = true };
+    private readonly Button startRecording = new() { Text = "Start recording", AutoSize = true };
+    private readonly Button stopRecording = new() { Text = "Stop recording", AutoSize = true, Enabled = false };
+    private readonly Label recordingStatus = new() { AutoSize = true, MaximumSize = new Size(1100, 0) };
     private readonly Button calibrationButton = new() { Text = "Calibrate gaze...", AutoSize = true };
     private readonly Button overlayButton = new() { Text = "Gaze calibration overlay test...", AutoSize = true };
     private readonly Label optionsStatus = new() { AutoSize = true, MaximumSize = new Size(1100, 0) };
@@ -41,6 +47,8 @@ internal sealed class MainForm : Form
     private readonly KeyboardClick keyboardClick;
     private AppSettings settings = AppSettings.CreateDefault();
     private BeamTrackingClient? tracking;
+    private BeamTrackingClient? recordingSource;
+    private GazeRecorder? recorder;
     private Rectangle trackingBounds;
     private CalibrationForm? calibrationForm;
     private GazeCalibrationOverlayForm? overlayForm;
@@ -52,6 +60,11 @@ internal sealed class MainForm : Form
     private bool hotkeyRegistered;
     private bool settingsOpen;
     private bool trackingFaulted;
+    private bool startingRecording;
+    private bool stoppingRecording;
+    private bool closingAfterRecordingStop;
+    private Task? activeStartTask;
+    private Task? activeStopTask;
     private int hotkeyId = 1;
     private bool hadFreshSample;
     private double lastTimestamp = Constants.NullDataTimestamp;
@@ -67,8 +80,9 @@ internal sealed class MainForm : Form
         var tabs = new TabControl { Dock = DockStyle.Fill };
         var statusTab = new TabPage("Status");
         var correctionTab = new TabPage("Gaze Correction");
+        var recorderTab = new TabPage("Gaze Recorder");
         var generalTab = new TabPage("General Settings");
-        tabs.TabPages.AddRange([statusTab, correctionTab, generalTab]);
+        tabs.TabPages.AddRange([statusTab, correctionTab, recorderTab, generalTab]);
         var layout = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -87,6 +101,7 @@ internal sealed class MainForm : Form
         layout.Controls.Add(optionsStatus);
         statusTab.Controls.Add(layout);
         CreateCorrectionUi(correctionTab);
+        CreateRecorderUi(recorderTab);
         embeddedSettings = new SettingsForm(settings, ApplySettings, true) { TopLevel = false, FormBorderStyle = FormBorderStyle.None, Dock = DockStyle.Fill };
         generalTab.Controls.Add(embeddedSettings);
         embeddedSettings.Show();
@@ -103,7 +118,8 @@ internal sealed class MainForm : Form
         overlayButton.Click += (_, _) => OpenCalibrationOverlay();
         continuous.CheckedChanged += (_, _) => cursor.Reset();
         hold.CheckedChanged += (_, _) => cursor.Reset();
-        timer.Tick += (_, _) => Poll();
+        timer.Tick += (_, _) => { Poll(); UpdateRecorderStatus(); };
+        FormClosing += MainFormClosing;
         Shown += (_, _) =>
         {
             try
@@ -161,8 +177,8 @@ internal sealed class MainForm : Form
         ThemeManager.Apply(this, settings.Theme);
         embeddedSettings?.UpdateBaseSettings(settings);
         optionsStatus.Text = $"Correction: {settings.CorrectionMode}  |  Offset X/Y: {settings.GazeOffsetStrengthX}% / {settings.GazeOffsetStrengthY}%\n" +
-            $"Manual X: {settings.ManualXStart}–{settings.ManualXEnd}%, expo {settings.ManualXExpo}  |  " +
-            $"Y: {settings.ManualYStart}–{settings.ManualYEnd}%, expo {settings.ManualYExpo}\n" +
+            $"Manual gain X: {settings.ManualXLeftGainPercent / 100.0:F2}×–{settings.ManualXRightGainPercent / 100.0:F2}×, expo {settings.ManualXExpo}%  |  " +
+            $"Y: {settings.ManualYLeftGainPercent / 100.0:F2}×–{settings.ManualYRightGainPercent / 100.0:F2}×, expo {settings.ManualYExpo}%\n" +
             $"Kalman: {settings.UseKalman}  |  Adaptive: {settings.UseAdaptiveSmoothing}  |  Dead-zone: {settings.UseVelocityDeadZone}\n" +
             $"Kalman noise: {settings.KalmanProcessNoise} / {settings.KalmanMeasurementNoise}  |  " +
             $"Adaptive process L/M/H: {settings.AdaptiveProcessNoiseLow}/{settings.AdaptiveProcessNoiseMedium}/{settings.AdaptiveProcessNoiseHigh}\n" +
@@ -209,8 +225,8 @@ internal sealed class MainForm : Form
         layout.Controls.Add(calibratedControls);
         manualControls.Controls.Add(new Label
         {
-            Text = "Blue: corrected position   |   Dashed: no correction   |   Red: drag output limits\n" +
-                   "The centre stays at 50%. Expo moves gaze outward toward the chosen limits.",
+            Text = "X-axis: SDK gaze position (%)   |   Y-axis: gain multiplier (×)\n" +
+                   "Dashed line = 1.0×; orange handles set edge gain; yellow dot marks the fixed centre. Expo rises toward the edges.",
             AutoSize = true
         });
         var curves = new FlowLayoutPanel { AutoSize = true };
@@ -244,8 +260,8 @@ internal sealed class MainForm : Form
             }
             else
             {
-                manualXPreview.SetCurve(0, 100, 0);
-                manualYPreview.SetCurve(0, 100, 0);
+                manualXPreview.SetCurve(100, 100, 0);
+                manualYPreview.SetCurve(100, 100, 0);
                 expoX.Value = expoY.Value = 0;
                 RefreshCorrectionPreview();
             }
@@ -257,14 +273,16 @@ internal sealed class MainForm : Form
     {
         CorrectionMode = manualMode.Checked ? GazeCorrectionMode.Manual : GazeCorrectionMode.Calibrated,
         GazeOffsetStrengthX = strengthX.Value, GazeOffsetStrengthY = strengthY.Value,
-        ManualXStart = manualXPreview.Start, ManualXEnd = manualXPreview.End, ManualXExpo = expoX.Value,
-        ManualYStart = manualYPreview.Start, ManualYEnd = manualYPreview.End, ManualYExpo = expoY.Value
+        ManualXLeftGainPercent = manualXPreview.LeftGainPercent,
+        ManualXRightGainPercent = manualXPreview.RightGainPercent, ManualXExpo = expoX.Value,
+        ManualYLeftGainPercent = manualYPreview.LeftGainPercent,
+        ManualYRightGainPercent = manualYPreview.RightGainPercent, ManualYExpo = expoY.Value
     };
 
     private void SyncCorrectionControls()
     {
-        manualXPreview.SetCurve(settings.ManualXStart, settings.ManualXEnd, settings.ManualXExpo);
-        manualYPreview.SetCurve(settings.ManualYStart, settings.ManualYEnd, settings.ManualYExpo);
+        manualXPreview.SetCurve(settings.ManualXLeftGainPercent, settings.ManualXRightGainPercent, settings.ManualXExpo);
+        manualYPreview.SetCurve(settings.ManualYLeftGainPercent, settings.ManualYRightGainPercent, settings.ManualYExpo);
         strengthX.Value = settings.GazeOffsetStrengthX;
         strengthY.Value = settings.GazeOffsetStrengthY;
         expoX.Value = settings.ManualXExpo;
@@ -280,16 +298,16 @@ internal sealed class MainForm : Form
         manualControls.Visible = manualMode.Checked;
         strengthLabelX.Text = $"Gaze offset X strength: {strengthX.Value}%";
         strengthLabelY.Text = $"Gaze offset Y strength: {strengthY.Value}%";
-        expoLabelX.Text = $"X outward expo: {expoX.Value}%";
-        expoLabelY.Text = $"Y outward expo: {expoY.Value}%";
-        manualXPreview.SetCurve(manualXPreview.Start, manualXPreview.End, expoX.Value);
-        manualYPreview.SetCurve(manualYPreview.Start, manualYPreview.End, expoY.Value);
+        expoLabelX.Text = $"X gain L/R: {manualXPreview.LeftGainPercent / 100.0:F2}× / {manualXPreview.RightGainPercent / 100.0:F2}×  |  Expo: {expoX.Value}%";
+        expoLabelY.Text = $"Y gain L/R: {manualYPreview.LeftGainPercent / 100.0:F2}× / {manualYPreview.RightGainPercent / 100.0:F2}×  |  Expo: {expoY.Value}%";
+        manualXPreview.SetCurve(manualXPreview.LeftGainPercent, manualXPreview.RightGainPercent, expoX.Value);
+        manualYPreview.SetCurve(manualYPreview.LeftGainPercent, manualYPreview.RightGainPercent, expoY.Value);
         correctionPreview.Calibration = calibrationDraft;
         correctionPreview.Settings = CorrectionValues();
         correctionPreview.Invalidate();
     }
 
-    private sealed record ManualCurveProfile(
+    private sealed record LegacyManualCurveProfile(
         [property: JsonRequired] int Version,
         [property: JsonRequired] int XStart,
         [property: JsonRequired] int XEnd,
@@ -297,6 +315,18 @@ internal sealed class MainForm : Form
         [property: JsonRequired] int YStart,
         [property: JsonRequired] int YEnd,
         [property: JsonRequired] int YExpo);
+
+    private sealed record ManualCurveProfile(
+        [property: JsonRequired] int Version,
+        [property: JsonRequired] int XLeftGainPercent,
+        [property: JsonRequired] int XRightGainPercent,
+        [property: JsonRequired] int XExpo,
+        [property: JsonRequired] int YLeftGainPercent,
+        [property: JsonRequired] int YRightGainPercent,
+        [property: JsonRequired] int YExpo);
+
+    private static int LegacyLeftGain(int outputPercent) => Math.Clamp(100 - 2 * outputPercent, 100, 200);
+    private static int LegacyRightGain(int outputPercent) => Math.Clamp(2 * outputPercent - 100, 100, 200);
 
     private void LoadCorrection()
     {
@@ -313,17 +343,53 @@ internal sealed class MainForm : Form
             }
             else
             {
-                var profile = JsonSerializer.Deserialize<ManualCurveProfile>(File.ReadAllText(dialog.FileName))
-                    ?? throw new InvalidDataException("Empty manual curve profile.");
-                if (profile.Version != 1) throw new InvalidDataException("Unsupported manual curve profile version.");
-                var candidate = settings with { CorrectionMode = GazeCorrectionMode.Manual,
-                    ManualXStart = profile.XStart, ManualXEnd = profile.XEnd, ManualXExpo = profile.XExpo,
-                    ManualYStart = profile.YStart, ManualYEnd = profile.YEnd, ManualYExpo = profile.YExpo };
+                using JsonDocument document = JsonDocument.Parse(File.ReadAllText(dialog.FileName));
+                if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                    !document.RootElement.TryGetProperty("Version", out JsonElement versionElement) ||
+                    versionElement.ValueKind != JsonValueKind.Number || !versionElement.TryGetInt32(out int version))
+                    throw new InvalidDataException("Manual curve profile has no valid version.");
+                AppSettings candidate;
+                if (version == 1)
+                {
+                    var legacy = document.RootElement.Deserialize<LegacyManualCurveProfile>()
+                        ?? throw new InvalidDataException("Empty manual curve profile.");
+                    if (legacy.XStart < 0 || legacy.XStart > 50 || legacy.XEnd < 50 || legacy.XEnd > 100 ||
+                        legacy.YStart < 0 || legacy.YStart > 50 || legacy.YEnd < 50 || legacy.YEnd > 100 ||
+                        legacy.XStart >= legacy.XEnd || legacy.YStart >= legacy.YEnd ||
+                        legacy.XExpo < -100 || legacy.XExpo > 100 || legacy.YExpo < -100 || legacy.YExpo > 100)
+                        throw new InvalidDataException("Legacy manual curve profile values are invalid.");
+                    candidate = settings with
+                    {
+                        CorrectionMode = GazeCorrectionMode.Manual,
+                        ManualXLeftGainPercent = LegacyLeftGain(legacy.XStart),
+                        ManualXRightGainPercent = LegacyRightGain(legacy.XEnd),
+                        ManualXExpo = Math.Abs(legacy.XExpo),
+                        ManualYLeftGainPercent = LegacyLeftGain(legacy.YStart),
+                        ManualYRightGainPercent = LegacyRightGain(legacy.YEnd),
+                        ManualYExpo = Math.Abs(legacy.YExpo)
+                    };
+                }
+                else if (version == 2)
+                {
+                    var profile = document.RootElement.Deserialize<ManualCurveProfile>()
+                        ?? throw new InvalidDataException("Empty manual curve profile.");
+                    candidate = settings with
+                    {
+                        CorrectionMode = GazeCorrectionMode.Manual,
+                        ManualXLeftGainPercent = profile.XLeftGainPercent,
+                        ManualXRightGainPercent = profile.XRightGainPercent,
+                        ManualXExpo = profile.XExpo,
+                        ManualYLeftGainPercent = profile.YLeftGainPercent,
+                        ManualYRightGainPercent = profile.YRightGainPercent,
+                        ManualYExpo = profile.YExpo
+                    };
+                }
+                else throw new InvalidDataException("Unsupported manual curve profile version.");
                 candidate.Validate();
-                manualXPreview.SetCurve(profile.XStart, profile.XEnd, Math.Abs(profile.XExpo));
-                manualYPreview.SetCurve(profile.YStart, profile.YEnd, Math.Abs(profile.YExpo));
-                expoX.Value = Math.Abs(profile.XExpo);
-                expoY.Value = Math.Abs(profile.YExpo);
+                manualXPreview.SetCurve(candidate.ManualXLeftGainPercent, candidate.ManualXRightGainPercent, candidate.ManualXExpo);
+                manualYPreview.SetCurve(candidate.ManualYLeftGainPercent, candidate.ManualYRightGainPercent, candidate.ManualYExpo);
+                expoX.Value = candidate.ManualXExpo;
+                expoY.Value = candidate.ManualYExpo;
             }
             RefreshCorrectionPreview();
         }
@@ -335,7 +401,11 @@ internal sealed class MainForm : Form
 
     private void SaveCorrection()
     {
-        using var dialog = new SaveFileDialog { Filter = "JSON files (*.json)|*.json", DefaultExt = "json", Title = "Save gaze correction" };
+        using var dialog = new SaveFileDialog
+        {
+            Filter = "JSON files (*.json)|*.json", DefaultExt = "json", Title = "Save gaze correction",
+            FileName = FilenameFormats.Timestamp(DateTime.Now) + ".json"
+        };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         try
         {
@@ -351,8 +421,8 @@ internal sealed class MainForm : Form
 
             else
             {
-                var profile = new ManualCurveProfile(1, manualXPreview.Start, manualXPreview.End, expoX.Value,
-                    manualYPreview.Start, manualYPreview.End, expoY.Value);
+                var profile = new ManualCurveProfile(2, manualXPreview.LeftGainPercent, manualXPreview.RightGainPercent, expoX.Value,
+                    manualYPreview.LeftGainPercent, manualYPreview.RightGainPercent, expoY.Value);
                 File.WriteAllText(dialog.FileName, JsonSerializer.Serialize(profile, new JsonSerializerOptions { WriteIndented = true }));
             }
         }
@@ -476,6 +546,7 @@ internal sealed class MainForm : Form
 
     private void Connect()
     {
+        if (recorder != null || startingRecording || stoppingRecording) return;
         Pause("Connecting to Beam...");
         tracking?.Dispose();
         tracking = null;
@@ -492,6 +563,7 @@ internal sealed class MainForm : Form
         {
             status.Text = $"Cannot connect to Beam: {ex.Message}";
         }
+        UpdateRecorderStatus();
     }
 
     private void ToggleControl()
@@ -518,7 +590,7 @@ internal sealed class MainForm : Form
         status.Text = hold.Checked ? "Enabled. Hold F9 to move the cursor." : $"Enabled. Press {settings.Shortcut} to pause.";
     }
 
-    private void Poll()
+    private async void Poll()
     {
         if (tracking == null) return;
         try
@@ -534,8 +606,10 @@ internal sealed class MainForm : Form
                     calibrationDraftChanged = false;
                     RefreshCorrectionPreview();
                     hadFreshSample = false;
-                    tracking.Dispose();
+                    BeamTrackingClient oldTracking = tracking;
                     tracking = null;
+                    await StopRecordingAsync();
+                    oldTracking.Dispose();
                     Pause("Display layout changed. Reconnect to Beam and calibrate again.");
                     if (calibrationForm != null)
                     {
@@ -580,6 +654,9 @@ internal sealed class MainForm : Form
                 }
             }
             UserState state = tracking.GetLatestUserState();
+
+            if (tracking.CallbackFailure is Exception callbackFailure)
+                throw new InvalidOperationException($"Beam listener failed: {callbackFailure.Message}", callbackFailure);
             
             // Check if we have valid data first (before checking reception status)
             if (state.TimestampInSeconds == Constants.NullDataTimestamp ||
@@ -838,4 +915,166 @@ internal sealed class MainForm : Form
         tracking?.Dispose();
         base.OnFormClosed(e);
     }
+
+    private void CreateRecorderUi(TabPage tab)
+    {
+        recordingDirectory.Text = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            "EyeTrackerMouse", "GazeRecordings");
+        var layout = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
+            Padding = new Padding(16), AutoScroll = true
+        };
+        layout.Controls.Add(new Label
+        {
+            Text = "Record raw Beam gaze and head-pose samples as JSON Lines. No video is captured.",
+            AutoSize = true
+        });
+        layout.Controls.Add(new Label { Text = "Recording folder", AutoSize = true });
+        var folderRow = new FlowLayoutPanel { AutoSize = true };
+        folderRow.Controls.AddRange([recordingDirectory, browseRecordingDirectory]);
+        layout.Controls.Add(folderRow);
+        var buttons = new FlowLayoutPanel { AutoSize = true };
+        buttons.Controls.AddRange([startRecording, stopRecording]);
+        layout.Controls.Add(buttons);
+        layout.Controls.Add(recordingStatus);
+        tab.Controls.Add(layout);
+        browseRecordingDirectory.Click += (_, _) =>
+        {
+            using var dialog = new FolderBrowserDialog
+            {
+                SelectedPath = Directory.Exists(recordingDirectory.Text)
+                    ? recordingDirectory.Text
+                    : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+            };
+            if (dialog.ShowDialog(this) == DialogResult.OK) recordingDirectory.Text = dialog.SelectedPath;
+        };
+        startRecording.Click += async (_, _) => await StartRecordingAsync();
+        stopRecording.Click += async (_, _) => await StopRecordingAsync();
+        UpdateRecorderStatus();
+    }
+
+    private Task StartRecordingAsync()
+    {
+        if (tracking == null || recorder != null || startingRecording || stoppingRecording) return Task.CompletedTask;
+        startingRecording = true;
+        activeStartTask = StartRecordingCoreAsync(tracking);
+        UpdateRecorderStatus();
+        return activeStartTask;
+    }
+
+    private async Task StartRecordingCoreAsync(BeamTrackingClient source)
+    {
+        startRecording.Enabled = false;
+        try
+        {
+            var metadata = new GazeRecordingMetadata(
+                "session", 1, Guid.NewGuid().ToString("N"), DateTimeOffset.Now,
+                Stopwatch.Frequency, Stopwatch.GetTimestamp(), source.ReceptionStatus.ToString(), trackingBounds,
+                settings, CloneCalibration(calibration));
+            GazeRecorder started = await GazeRecorder.StartAsync(recordingDirectory.Text, metadata);
+            if (!ReferenceEquals(tracking, source))
+            {
+                await started.StopAsync();
+                throw new InvalidOperationException("Beam connection changed while the recording was starting.");
+            }
+            recorder = started;
+            recordingSource = source;
+            source.SampleReceived += started.RecordSample;
+            source.StatusChanged += started.RecordStatus;
+            recordingStatus.Text = $"Recording started. File: {started.CurrentPath}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
+                                   InvalidOperationException or NotSupportedException or JsonException)
+        {
+            MessageBox.Show(this, $"Could not start gaze recording: {ex.Message}", "Gaze Recorder",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            startingRecording = false;
+            activeStartTask = null;
+            UpdateRecorderStatus();
+        }
+    }
+
+    private Task StopRecordingAsync()
+    {
+        GazeRecorder? active = recorder;
+        if (stoppingRecording) return activeStopTask ?? Task.CompletedTask;
+        if (active == null) return Task.CompletedTask;
+        stoppingRecording = true;
+        recorder = null;
+        if (recordingSource != null)
+        {
+            recordingSource.SampleReceived -= active.RecordSample;
+            recordingSource.StatusChanged -= active.RecordStatus;
+        }
+        recordingSource = null;
+        UpdateRecorderStatus();
+        activeStopTask = StopRecordingCoreAsync(active);
+        return activeStopTask;
+    }
+
+    private async Task StopRecordingCoreAsync(GazeRecorder active)
+    {
+        try
+        {
+            await active.StopAsync();
+            recordingStatus.Text = $"Recording saved. Samples: {active.SamplesWritten}; status changes: " +
+                $"{active.StatusChangesWritten}; dropped entries: {active.DroppedEntries}.\n{active.CurrentPath}";
+        }
+        catch (Exception ex)
+        {
+            recordingStatus.Text = $"Recording could not be finalized; partial file retained.\n{active.CurrentPath}\n{ex.Message}";
+            MessageBox.Show(this, recordingStatus.Text, "Gaze Recorder", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            stoppingRecording = false;
+            activeStopTask = null;
+            UpdateRecorderStatus();
+        }
+    }
+
+    private void UpdateRecorderStatus()
+    {
+        if (recorder is GazeRecorder active)
+        {
+            string error = active.Failure is Exception ex ? $"  |  ERROR: {ex.Message}" : "";
+            string rate = active.AverageSampleRateHz is double hz ? $"{hz:F1} Hz" : "calculating rate";
+            recordingStatus.Text =
+                $"Recording: {active.SamplesWritten:N0} samples written ({active.AcceptedSamples:N0} queued), " +
+                $"{active.StatusChangesWritten:N0} status changes, {active.DroppedEntries:N0} dropped entries" +
+                $"{error}.\n{active.CurrentPath}";
+        }
+        startRecording.Enabled = tracking != null && !trackingFaulted && recorder == null && !startingRecording && !stoppingRecording;
+        stopRecording.Enabled = recorder != null && !stoppingRecording;
+        reconnect.Enabled = !trackingFaulted && recorder == null && !startingRecording && !stoppingRecording;
+    }
+
+    private async void MainFormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (closingAfterRecordingStop || (recorder == null && !startingRecording && !stoppingRecording)) return;
+        e.Cancel = true;
+        if (!Enabled) return;
+        Enabled = false;
+        if (startingRecording && activeStartTask != null) await activeStartTask;
+        await StopRecordingAsync();
+        closingAfterRecordingStop = true;
+        Close();
+    }
+
+    private static CalibrationModel? CloneCalibration(CalibrationModel? source) =>
+        source == null ? null : new CalibrationModel
+        {
+            Version = source.Version,
+            ScreenDevice = source.ScreenDevice,
+            ScreenBounds = source.ScreenBounds,
+            VirtualScreenBounds = source.VirtualScreenBounds,
+            OffsetX = (double[])source.OffsetX.Clone(),
+            OffsetY = (double[])source.OffsetY.Clone(),
+            RootMeanSquareError = source.RootMeanSquareError
+        };
 }

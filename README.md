@@ -40,9 +40,11 @@ dotnet run -p:BeamSdkDir="C:\path\to\beam_eye_tracker_sdk-2.3.0"
 4. Press the shortcut again to pause. Keyboard clicking is disabled by default;
    enable it in General Settings to click and drag with the selected key.
 
-The main window has three tabs: **Status** shows live gaze, tracking status and
-active settings; **Gaze Correction** edits correction; **General Settings**
-contains the remaining options. Cursor control pauses while configuring.
+The main window has four tabs: **Status** shows live gaze, tracking status and
+active settings; **Gaze Correction** edits correction; **Gaze Recorder** records
+raw gaze and head-pose samples; **General Settings** contains the remaining
+options. Cursor control pauses while configuring and while the recorder tab is
+selected.
 
 Only one instance can run on the computer at a time. A second launch reports
 that the application is already running and exits after the message is dismissed.
@@ -94,20 +96,21 @@ The calibrated preview shows the corrected screen grid and arrows from raw to
 corrected positions. The X and Y strength sliders independently scale the
 calibrated offset from 0% to 100%.
 
-**Manual curves** replace the calibrated correction. Each graph maps an SDK
-coordinate on the screen containing the main window to a corrected coordinate
-on that screen. Drag the red endpoints vertically to set output limits, and use
-the separate 0–100% expo sliders to amplify movement outward from the centre
-toward the chosen limits.
-The centre stays at 50%, even with different endpoint limits. At 0% expo the
-mapping is linear on each side; endpoints at 0% and 100% give the identity
-mapping. The dashed line shows identity and the blue line shows the correction:
-the horizontal axis is SDK gaze position and the vertical axis is cursor position.
-Starts must be at or below 50% and ends at or above 50%.
+**Manual curves** replace the calibrated correction. Each graph shows SDK gaze
+position (0–100%) on X and an outward gain multiplier (1.0–2.0×) on Y. The
+multiplier scales distance from the fixed screen centre:
+`output = 50% + (input - 50%) × multiplier`. The centre therefore stays fixed at 50%, and an output
+may exceed 0–100% before being clamped to the active screen.
 
-Legacy negative expo values load as their absolute strength. A legacy manual
-profile whose endpoints do not surround 50% must be edited before it can be
-used with the fixed-centre curve.
+Drag the orange left/right endpoints vertically to set the gain at each screen
+edge. The gain is 1.0× at the centre and transitions toward the selected edge
+gain. The X and Y expo sliders control that transition: 0% gives a linear gain
+change with distance from centre; higher expo makes the gain rise more sharply
+near the edges. At 1.0× on both ends the curve is identity, regardless of expo.
+The dashed line is 1.0× (no correction); the blue curve is the gain function.
+
+Old manual settings and version-1 curve profiles are migrated to the closest
+supported outward-gain curve; unsupported inward compression is reset to 1.0×.
 
 **Load**, **Save** and **Clear** operate on the selected correction mode;
 switching modes retains the other mode's edits. Load and Clear edit a draft;
@@ -140,7 +143,8 @@ them to `%LOCALAPPDATA%\EyeTrackerMouse\settings.json` for the next launch.
 Changing the movement mode on the main window is temporary.
 
 Use **Save As** to export the currently displayed settings to a JSON profile and
-**Load** to edit a saved profile. Loading or saving a profile does not apply it;
+**Load** to edit a saved profile. Save dialogs suggest a local-time filename in
+`YYYY_MM_DD_HH_MM_SS` format. Loading or saving a profile does not apply it;
 select **Apply** to activate it and save it for startup. General Settings profile
 loading does not change the correction controls. Invalid files and unavailable shortcuts are reported without
 silently replacing the active settings. If startup settings cannot be read,
@@ -157,9 +161,15 @@ safety, and saves the values for startup.
 The applied correction affects both cursor movement and the corrected marker
 in the overlay test.
 
-The app saves calibration coefficients locally, but does not save individual
-gaze samples or transmit them. Its SDK client connects locally to Beam, which
-has its own behavior and privacy settings.
+Gaze Recorder writes one JSONL session file in the selected folder (by default
+`Documents\EyeTrackerMouse\GazeRecordings`). Each file starts with the settings,
+screen bounds, and calibration snapshot, then records callback-timestamped gaze,
+head pose, and tracking reception status changes. It writes to a `.partial` file
+while recording and finalizes it as `.jsonl` when stopped; the recorder drains
+its queue on stop and application exit. Queue drops and writer errors are shown
+in the recorder tab. Recording is local, may include sensitive gaze/head-pose
+data, and does not capture video or transmit samples. Beam's own SDK behavior
+and privacy settings are separate.
 
 ## Code structure
 
@@ -167,6 +177,7 @@ has its own behavior and privacy settings.
 - `SingleInstance.cs` prevents simultaneous application instances.
 - `MainForm.cs` provides the interface and coordinates tracking and control.
 - `BeamTrackingClient.cs` connects to Beam and retrieves tracking data.
+- `GazeRecorder.cs` writes bounded-queue JSONL gaze recordings.
 - `CalibrationForm.cs` collects gaze and click pairs; `CalibrationModel.cs`
   fits, applies, and saves the correction.
 - `GazeCorrectionView.cs` displays the calibration grid and edits manual curves.

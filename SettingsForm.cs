@@ -186,7 +186,11 @@ internal sealed class SettingsForm : Form
 
     private void SaveProfile()
     {
-        using var dialog = new SaveFileDialog { Filter = "JSON configuration (*.json)|*.json", DefaultExt = "json", Title = "Save configuration" };
+        using var dialog = new SaveFileDialog
+        {
+            Filter = "JSON configuration (*.json)|*.json", DefaultExt = "json", Title = "Save configuration",
+            FileName = FilenameFormats.Timestamp(DateTime.Now) + ".json"
+        };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         try
         {

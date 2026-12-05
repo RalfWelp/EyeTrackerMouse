@@ -18,5 +18,8 @@
     <Compile Include="..\CalibrationForm.cs" Link="CalibrationForm.cs" />
     <Compile Include="..\GazeCalibrationOverlayForm.cs" Link="GazeCalibrationOverlayForm.cs" />
     <Compile Include="..\GazeCorrectionView.cs" Link="GazeCorrectionView.cs" />
+    <Compile Include="..\GazeSample.cs" Link="GazeSample.cs" />
+    <Compile Include="..\GazeRecorder.cs" Link="GazeRecorder.cs" />
+    <Compile Include="..\FilenameFormats.cs" Link="FilenameFormats.cs" />
   </ItemGroup>
 </Project>

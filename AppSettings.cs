@@ -49,10 +49,10 @@ internal sealed record AppSettings
     public int GazeOffsetStrengthX { get; init; } = 100;
     public int GazeOffsetStrengthY { get; init; } = 100;
     public GazeCorrectionMode CorrectionMode { get; init; } = GazeCorrectionMode.Calibrated;
-    public int ManualXStart { get; init; }
-    public int ManualXEnd { get; init; } = 100;
-    public int ManualYStart { get; init; }
-    public int ManualYEnd { get; init; } = 100;
+    public int ManualXLeftGainPercent { get; init; } = 100;
+    public int ManualXRightGainPercent { get; init; } = 100;
+    public int ManualYLeftGainPercent { get; init; } = 100;
+    public int ManualYRightGainPercent { get; init; } = 100;
     public int ManualXExpo { get; init; }
     public int ManualYExpo { get; init; }
 
@@ -97,13 +97,12 @@ internal sealed record AppSettings
             throw new InvalidDataException("Gaze offset strength must be between 0 and 100 percent.");
         if (!Enum.IsDefined(CorrectionMode))
             throw new InvalidDataException("Invalid gaze correction mode.");
-        if (ManualXStart < 0 || ManualXEnd > 100 || ManualXStart >= ManualXEnd ||
-            ManualYStart < 0 || ManualYEnd > 100 || ManualYStart >= ManualYEnd ||
-            ManualXExpo < -100 || ManualXExpo > 100 || ManualYExpo < -100 || ManualYExpo > 100)
-            throw new InvalidDataException("Manual curve endpoints must be ordered within 0–100%, and expo within -100–100%.");
-        if (CorrectionMode == GazeCorrectionMode.Manual &&
-            (ManualXStart > 50 || ManualXEnd < 50 || ManualYStart > 50 || ManualYEnd < 50))
-            throw new InvalidDataException("Manual curve starts must be at or below 50%, and ends at or above 50%.");
+        if (ManualXLeftGainPercent < 100 || ManualXLeftGainPercent > 200 ||
+            ManualXRightGainPercent < 100 || ManualXRightGainPercent > 200 ||
+            ManualYLeftGainPercent < 100 || ManualYLeftGainPercent > 200 ||
+            ManualYRightGainPercent < 100 || ManualYRightGainPercent > 200 ||
+            ManualXExpo < 0 || ManualXExpo > 100 || ManualYExpo < 0 || ManualYExpo > 100)
+            throw new InvalidDataException("Manual curve multipliers must be between 1.00 and 2.00, and expo between 0 and 100%.");
     }
 
     public static bool IsAllowedKey(Keys key) =>
