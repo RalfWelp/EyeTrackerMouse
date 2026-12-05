@@ -40,9 +40,10 @@ dotnet run -p:BeamSdkDir="C:\path\to\beam_eye_tracker_sdk-2.3.0"
 4. Press the shortcut again to pause. Keyboard clicking is disabled by default;
    enable it in General Settings to click and drag with the selected key.
 
-The main window has four tabs: **Status** shows live gaze, tracking status and
+The main window has five tabs: **Status** shows live gaze, tracking status and
 active settings; **Gaze Correction** edits correction; **Gaze Recorder** records
-raw gaze and head-pose samples; **General Settings** contains the remaining
+raw gaze and head-pose samples; **Game Bridge** displays incoming game UI
+snapshots and clicks; **General Settings** contains the remaining
 options. Cursor control pauses while configuring and while the recorder tab is
 selected.
 
@@ -170,6 +171,69 @@ its queue on stop and application exit. Queue drops and writer errors are shown
 in the recorder tab. Recording is local, may include sensitive gaze/head-pose
 data, and does not capture video or transmit samples. Beam's own SDK behavior
 and privacy settings are separate.
+
+## Game Bridge
+
+The Game Bridge tab listens only when **Start listening** is selected, on UDP
+`127.0.0.1:47321`. It displays the latest screen, window, element rectangles,
+last click, message counts and stale snapshots. This is passive: it does not
+move the cursor, click, or yet record game events. A preliminary game-side
+sender is in [`mod\Sts2GazeBridge`](mod/Sts2GazeBridge); it must be built and
+installed before the game can send data.
+
+### Build and install the mod
+
+The mod targets .NET 9 and references the installed game's DLLs. It was built
+against Slay the Spire 2 `v0.111.1`; other versions may differ.
+
+```powershell
+dotnet build .\mod\Sts2GazeBridge\Sts2GazeBridge.csproj -c Release
+```
+
+For a non-default Steam library, pass `-p:GameDir="C:\path\to\Slay the Spire 2"`.
+With the game closed, copy **only** `Sts2GazeBridge.dll` and
+`Sts2GazeBridge.json` from `mod\Sts2GazeBridge\bin\Release\net9.0` into a new
+`mods\Sts2GazeBridge` folder under the game installation. Enable or approve the
+mod in the game if prompted. To remove it, close the game and remove that mod
+folder. Use it in single-player only; mod use may affect saves or achievements.
+
+Start the app's listener and then the game. The mod currently sends visible
+`NClickableControl` elements, including card holder hitboxes, and mouse release
+events handled by those controls. It does not yet cover every target (such as
+creature targeting), determine card playability, or validate screen coordinates
+against a calibration image. It uses session-local Godot instance IDs, which
+may change when an element is recreated. The integration and coordinates still
+need further live testing: a main-menu snapshot and an End Turn click were
+received from `v0.111.1`, but other click labels, DPI, window scaling and
+coordinate accuracy remain unverified.
+
+The protocol sends one UTF-8 JSON object per datagram. The sender should report
+window and rectangle coordinates in screen pixels and send snapshots at least
+10 times per second. Example messages:
+
+```json
+{"k":"ui","screen":"combat","win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1.0},"nodes":[{"id":"card_3","cls":"Card","rect":[640,720,180,260],"z":12,"enabled":true,"hovered":false,"flags":{"playable":true}}]}
+{"k":"click","screen":"combat","btn":"left","cursor":[705,801],"node_id":"card_3"}
+```
+
+`flags` is an optional object; `node_id` may be null or omitted for clicks
+without a known target. Invalid
+messages are counted and do not replace the last valid snapshot. UDP has no
+delivery guarantee or sender authentication; the display is diagnostic and
+the screen-coordinate conversion still needs verification against the game.
+To try the display without the mod, select **Start listening** and run in
+PowerShell:
+
+```powershell
+$udp = [System.Net.Sockets.UdpClient]::new()
+$json = '{"k":"ui","screen":"test","win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1},"nodes":[{"id":"card_3","cls":"Card","rect":[640,720,180,260],"z":12,"enabled":true,"hovered":false,"flags":{"playable":true}}]}'
+$bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
+$udp.Send($bytes, $bytes.Length, '127.0.0.1', 47321)
+$udp.Dispose()
+```
+
+The test snapshot will become stale after two seconds because it is sent only
+once.
 
 ## Code structure
 

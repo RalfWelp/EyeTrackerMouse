@@ -38,7 +38,7 @@ internal static class ThemeManager
         Color foreground = dark ? DarkForeground : SystemColors.ControlText;
         Color input = dark ? DarkInput : SystemColors.Window;
         control.ForeColor = foreground;
-        control.BackColor = control is TextBoxBase or ComboBox or NumericUpDown ? input : background;
+        control.BackColor = control is TextBoxBase or ComboBox or NumericUpDown or ListView ? input : background;
 
         if (control is Button button)
         {

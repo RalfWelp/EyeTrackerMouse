@@ -20,6 +20,9 @@
     <Compile Include="..\GazeCorrectionView.cs" Link="GazeCorrectionView.cs" />
     <Compile Include="..\GazeSample.cs" Link="GazeSample.cs" />
     <Compile Include="..\GazeRecorder.cs" Link="GazeRecorder.cs" />
+    <Compile Include="..\GameBridge.cs" Link="GameBridge.cs" />
+    <Compile Include="..\GameBridgeView.cs" Link="GameBridgeView.cs" />
+    <Compile Include="..\mod\Sts2GazeBridge\BridgeMessages.cs" Link="BridgeMessages.cs" />
     <Compile Include="..\FilenameFormats.cs" Link="FilenameFormats.cs" />
   </ItemGroup>
 </Project>

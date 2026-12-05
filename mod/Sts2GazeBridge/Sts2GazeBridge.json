@@ -1,0 +1,12 @@
+{
+  "id": "Sts2GazeBridge",
+  "name": "Gaze Bridge",
+  "author": "EyeTrackerMouse contributors",
+  "description": "Passively sends UI snapshots and mouse clicks to EyeTrackerMouse on localhost.",
+  "version": "0.1.0",
+  "min_game_version": "0.111.1",
+  "has_pck": false,
+  "has_dll": true,
+  "dependencies": [],
+  "affects_gameplay": false
+}

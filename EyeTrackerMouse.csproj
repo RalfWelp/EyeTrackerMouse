@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <Compile Remove="tests\**\*.cs" />
+    <Compile Remove="mod\**\*.cs" />
     <Compile Include="$(BeamSdkDir)\csharp\src\Eyeware\BeamEyeTracker.cs" Link="BeamEyeTracker.cs" />
     <None Include="$(BeamSdkDir)\bin\win64\beam_eye_tracker_client.dll" Link="beam_eye_tracker_client.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

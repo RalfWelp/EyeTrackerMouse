@@ -81,8 +81,9 @@ internal sealed class MainForm : Form
         var statusTab = new TabPage("Status");
         var correctionTab = new TabPage("Gaze Correction");
         var recorderTab = new TabPage("Gaze Recorder");
+        var gameTab = new TabPage("Game Bridge");
         var generalTab = new TabPage("General Settings");
-        tabs.TabPages.AddRange([statusTab, correctionTab, recorderTab, generalTab]);
+        tabs.TabPages.AddRange([statusTab, correctionTab, recorderTab, gameTab, generalTab]);
         var layout = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -102,6 +103,7 @@ internal sealed class MainForm : Form
         statusTab.Controls.Add(layout);
         CreateCorrectionUi(correctionTab);
         CreateRecorderUi(recorderTab);
+        gameTab.Controls.Add(new GameBridgeView());
         embeddedSettings = new SettingsForm(settings, ApplySettings, true) { TopLevel = false, FormBorderStyle = FormBorderStyle.None, Dock = DockStyle.Fill };
         generalTab.Controls.Add(embeddedSettings);
         embeddedSettings.Show();

@@ -1,8 +1,12 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using EyeTrackerMouse;
+using Sts2GazeBridge;
 
 string directory = Path.Combine(Path.GetTempPath(), $"eyetracker-settings-test-{Guid.NewGuid():N}");
 string profile = Path.Combine(directory, "profile.json");
@@ -142,6 +146,46 @@ try
     catch (IOException)
     {
         Check(true, "recording startup reports directory errors");
+    }
+    using (var bridge = new GameBridge(0))
+    using (var sender = new UdpClient())
+    {
+        async Task Send(string json)
+        {
+            byte[] data = Encoding.UTF8.GetBytes(json);
+            await sender.SendAsync(data, new IPEndPoint(IPAddress.Loopback, bridge.Port));
+        }
+
+        await Send("""{"k":"ui","screen":"combat","win":{"x":-1920,"y":0,"w":1920,"h":1080,"scale":1.0},"nodes":[{"id":"card_3","cls":"Card","rect":[-1280,720,180,260],"z":12,"enabled":true,"hovered":false,"flags":{"playable":true}}]}""");
+        await WaitFor(() => bridge.State.Snapshots == 1);
+        GameBridgeState received = bridge.State;
+        Check(received.Snapshot?.Nodes[0].Id == "card_3" && received.Snapshot.Window.X == -1920 &&
+              received.Snapshot.Nodes[0].Rect[0] == -1280 &&
+              received.Snapshot.Nodes[0].Flags?.GetProperty("playable").GetBoolean() == true &&
+              received.LastSnapshotTicks > 0,
+            "game bridge receives screen-coordinate snapshot over localhost");
+        await Send("""{"k":"click","screen":"combat","btn":"left","cursor":[-1215,801],"node_id":"card_3"}""");
+        await WaitFor(() => bridge.State.Clicks == 1);
+        Check(bridge.State.LastClick?.NodeId == "card_3" && bridge.State.Snapshot == received.Snapshot,
+            "game bridge retains snapshot when receiving click");
+        await Send("""{"k":"ui","screen":"combat","win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1},"nodes":[{"id":"bad","cls":"Card","rect":[1,2],"z":0,"enabled":true,"hovered":false}]}""");
+        await WaitFor(() => bridge.State.InvalidMessages == 1);
+        Check(bridge.State.Snapshot == received.Snapshot && bridge.State.Error != null,
+            "invalid snapshot is reported without replacing the last valid snapshot");
+        await Send("""{"k":"click","screen":"combat","btn":"left","cursor":[1,2]}""");
+        await WaitFor(() => bridge.State.Clicks == 2);
+        Check(bridge.State.LastClick?.NodeId == null && bridge.State.Error == null,
+            "game bridge accepts an unlabelled click and recovers after invalid input");
+
+        var modSnapshot = new BridgeSnapshot("ui", "NCombatRoom", new BridgeWindow(-1920, 0, 1920, 1080, 1),
+            [new BridgeNode("42", "NCardHolderHitbox", [-1200, 700, 180, 260], 2, true, true)]);
+        await Send(JsonSerializer.Serialize(modSnapshot));
+        await WaitFor(() => bridge.State.Snapshots == 2);
+        await Send(JsonSerializer.Serialize(new BridgeClick("click", "NCombatRoom", "left", [-1100, 800], "42")));
+        await WaitFor(() => bridge.State.Clicks == 3);
+        Check(bridge.State.Snapshot?.Nodes[0].Id == bridge.State.LastClick?.NodeId &&
+              bridge.State.Snapshot?.Nodes[0].Class == "NCardHolderHitbox",
+            "mod snapshot and click wire format is compatible with game bridge receiver");
     }
     Check(GazeCorrectionView.Multiplier(0.5, 200, 200, 100) == 1 &&
           GazeCorrectionView.Multiplier(0, 200, 200, 100) == 2 &&
@@ -375,6 +419,22 @@ try
             ThemeManager.Apply(form, AppTheme.Dark);
             Check(form.BackColor == Color.FromArgb(30, 30, 30), "dark theme applied");
 
+            using (var gameView = new GameBridgeView())
+            using (var sender = new UdpClient())
+            {
+                var testBridge = new GameBridge(0);
+                typeof(GameBridgeView).GetField("bridge", flags)!.SetValue(gameView, testBridge);
+                byte[] packet = Encoding.UTF8.GetBytes("""{"k":"ui","screen":"combat","win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1},"nodes":[{"id":"card_3","cls":"Card","rect":[640,720,180,260],"z":12,"enabled":true,"hovered":false,"flags":{"playable":true}}]}""");
+                sender.Send(packet, packet.Length, new IPEndPoint(IPAddress.Loopback, testBridge.Port));
+                Check(SpinWait.SpinUntil(() => testBridge.State.Snapshots == 1, 3000),
+                    "game bridge UI receives test snapshot");
+                typeof(GameBridgeView).GetMethod("RefreshState", flags)!.Invoke(gameView, null);
+                var list = FindControlOfType<ListView>(gameView)!;
+                Check(list.Items.Count == 1 && list.Items[0].Text == "card_3" &&
+                      list.Items[0].SubItems[6].Text.Contains("playable", StringComparison.Ordinal),
+                    "game bridge UI displays received element and flags");
+            }
+
             var screen = Screen.PrimaryScreen ?? throw new Exception("No screen available for calibration UI test.");
             using var calibrationForm = new CalibrationForm(screen, SystemInformation.VirtualScreen);
             _ = calibrationForm.Handle;
@@ -465,6 +525,13 @@ static void Check(bool condition, string name)
 {
     if (!condition) throw new Exception($"Failed: {name}");
     Console.WriteLine($"PASS: {name}");
+}
+
+static async Task WaitFor(Func<bool> condition)
+{
+    long deadline = Stopwatch.GetTimestamp() + 3 * Stopwatch.Frequency;
+    while (!condition() && Stopwatch.GetTimestamp() < deadline) await Task.Delay(10);
+    if (!condition()) throw new TimeoutException("Timed out waiting for game bridge data.");
 }
 
 static void Expect<T>(Action action, string name) where T : Exception
