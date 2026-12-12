@@ -92,11 +92,7 @@ internal sealed class KeyboardClick : IDisposable
         return false;
     }
 
-    private static bool SendMouseButton(bool down)
-    {
-        var input = new Input { Type = 0, Data = new InputUnion { Mouse = new MouseInput { Flags = down ? 0x0002u : 0x0004u } } };
-        return SendInput(1, [input], Marshal.SizeOf<Input>()) == 1;
-    }
+    private static bool SendMouseButton(bool down) => WindowsInput.SendMouseButton(false, down);
 
     public void Dispose()
     {
@@ -109,21 +105,6 @@ internal sealed class KeyboardClick : IDisposable
     private delegate IntPtr HookProc(int code, IntPtr message, IntPtr data);
     [StructLayout(LayoutKind.Sequential)]
     private struct KeyboardData { public uint VirtualKey, ScanCode, Flags, Time; public UIntPtr ExtraInfo; }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Input { public uint Type; public InputUnion Data; }
-    [StructLayout(LayoutKind.Explicit)]
-    private struct InputUnion
-    {
-        [FieldOffset(0)] public MouseInput Mouse;
-        [FieldOffset(0)] public KeyboardInput Keyboard;
-        [FieldOffset(0)] public HardwareInput Hardware;
-    }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MouseInput { public int X, Y; public uint MouseData, Flags, Time; public UIntPtr ExtraInfo; }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct KeyboardInput { public ushort VirtualKey, ScanCode; public uint Flags, Time; public UIntPtr ExtraInfo; }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct HardwareInput { public uint Message; public ushort Low, High; }
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SetWindowsHookEx(int id, HookProc callback, IntPtr module, uint threadId);
@@ -133,6 +114,4 @@ internal sealed class KeyboardClick : IDisposable
     private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr message, IntPtr data);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandle(string? name);
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern uint SendInput(uint count, Input[] inputs, int size);
 }

@@ -1,6 +1,6 @@
 # Plan: Gaze-Zielerkennung mit lernender Drift-Kompensation
 
-Stand: 2026-12-05 · Status: Plan, noch nichts davon implementiert
+Stand: 2026-12-06 · Recorder, Fixationsdetektor und vorläufige Mod-Bridge implementiert; gemeinsame Runs stehen aus.
 Ablageort im Repo (Vorschlag): `docs/PLAN_GazeTargeting.md`
 
 ## 1. Ziel
@@ -75,7 +75,7 @@ Wichtig für `EyeTrackerMouse.csproj`: `mod\**` und `tools\**` per `<Compile Rem
 
 ## 5. Datenformate (Entwurf, JSON Lines)
 
-Alle Zeitstempel in Millisekunden auf **einer** Uhr (`Stopwatch`-basiert). Der Offset zwischen Beam-Zeit (`TimestampInSeconds`) und lokaler Uhr wird beim Start geschätzt (kleinster beobachteter Offset über die ersten Sekunden) und mitgeloggt. Die Mod nutzt dieselbe Maschine, Ankunftszeit am Empfänger genügt, der Mod-seitige Zeitstempel dient zur Kontrolle.
+Gaze-Samples und empfangene Spielereignisse erhalten lokale `Stopwatch`-Ticks; die Frequenz steht im Session-Header. Der SDK-Zeitstempel wird separat gespeichert und nicht mit der lokalen Uhr gleichgesetzt. Bei der Mod ist die lokale Empfangszeit eine Näherung für die Ereigniszeit; UDP-Verzögerungen und Verluste bleiben möglich. Die Beispiele unten zeigen den ursprünglichen Entwurf, nicht das tatsächliche JSONL-Schema.
 
 ```jsonc
 // gaze
@@ -97,7 +97,7 @@ Koordinaten der Mod immer in **Bildschirm-Pixel** umrechnen (Fensterposition, St
 
 ## 6. Drift-Kompensation
 
-Jeder Klick ergibt ein Label: Fixation `g` (korrigierter Blickpunkt) gegen Ziel `t` (Mitte des angeklickten Rechtecks). Residuum `r = t - g`.
+Im passiven Prototyp ergibt ein als Klick bestätigtes Ereignis ein Label: Fixation `g` (korrigierter Blickpunkt) gegen die tatsächliche Klickposition `t`, sofern sie im zugeordneten Rechteck liegt. Residuum `r = t - g`. Die Position ist ein Näherungswert für die Blickabsicht und nicht zwingend die Rechteckmitte.
 
 **Label-Zuordnung:** Die letzte stabile Fixation, die höchstens ca. 600 ms vor dem Klick endet. Der Blick geht der Hand voraus, deshalb nicht den Blick im Moment des Klicks nehmen.
 
@@ -109,11 +109,15 @@ Jeder Klick ergibt ein Label: Fixation `g` (korrigierter Blickpunkt) gegen Ziel 
 
 **Gewicht nach Zielgröße:** `R = σ_Tracker² + σ_Ziel²` mit `σ_Ziel ≈ Größe/4`. Ein Klick auf einen kleinen Button sagt mehr über den Versatz als ein Klick auf eine große Karte.
 
-**Modell:**
-- **Stufe A (Baseline):** 2D-Offset als Random-Walk-Kalman-Filter. Einfach, robust, schnell zu testen.
-- **Stufe B:** Offset als Funktion `b = W · φ` mit `φ = [1, x, y, Head-Pose(6)]` (normiert), geschätzt per **Recursive Least Squares** mit Vergessensfaktor λ ≈ 0,98–0,995, plus schneller Kalman auf dem Rest. Fängt ortsabhängigen Fehler und Kopfbewegung ab.
-- **Stufe C (optional):** Self-Calibration ohne Klicks: Fixationen an bekannten Elementen ausrichten (Layout ist durch die Mod exakt bekannt).
-- **Sprungerkennung:** Plötzliche Verschiebung der Residuen (Kopf bewegt, Stuhl verrückt) erhöht die Unsicherheit, damit sich der Filter schnell neu einstellt.
+**Ansätze in Umsetzungs- und Vergleichsreihenfolge:**
+1. **Steady Start:** Statische 25-Punkt-Kalibrierung ohne Driftkorrektur als Referenz.
+2. **Drift Compass:** Einfacher gleitender 2D-Offset aus zuverlässigen Klick-Residuen als adaptive Vergleichsbasis.
+3. **Drift Pilot:** Adaptiver 2D-Offset mit Random-Walk-Kalman-Filter. Unsichere Labels erhalten weniger Gewicht; optionale Sprungerkennung erhöht bei abruptem Drift die Unsicherheit.
+4. **Gaze Map:** Positionsabhängiger Offset `b = W · [1, x, y]`, z. B. per Recursive Least Squares mit Vergessensfaktor. Mehr Freiheitsgrade erst nach ausreichend zuverlässigen Klicks.
+5. **Head Compass:** Gaze Map um Kopfposition und -rotation erweitern; nur bei ausreichend stabilen Head-Pose-Daten und mit Schutz vor Überanpassung. Die SDK-Rotationsmatrix gegebenenfalls geeignet als Feature aufbereiten.
+6. **Silent Align (optional):** Fixationen ohne Klick als schwache Hinweise für die Ausrichtung an bekannten Elementen verwenden. Höheres Fehlerrisiko, weil das tatsächliche Ziel unbekannt ist.
+
+Alle Varianten zunächst passiv im Replay und **test-then-train** prüfen: Ein Klick wird vorhergesagt, bevor er zur Anpassung verwendet werden darf. Vergleiche auf denselben auswertbaren Klicks durchführen und Ausschlüsse ausweisen; die Anfangswerte und das Qualitäts-Gate sind vorläufig. Maus-Drags und unbekannte Gesten nicht als Klick-Labels verwenden. Die Mod erkennt kurze Klicks und Drag-/Haltegesten heuristisch; an einem Kampf-Element wurden beide Klassifikationen im Spiel beobachtet, weitere Elemente und Randfälle sind nicht validiert.
 
 **Zusammenspiel mit dem Bestand:**
 `final = CalibrationModel.Correct(raw) + DriftCompensator.Offset(φ)`. Die 25-Punkt-Kalibrierung bleibt die Startbasis. Bei Neukalibrierung wird der Drift-Zustand zurückgesetzt. Die Residuen-Kovarianz des Kompensators liefert zugleich das `σ` für das Zielmodell.
@@ -138,19 +142,23 @@ Metriken (pro Sitzung und über Zeit):
 Vergleichsstufen (jede im Replay gegen dieselbe Sitzung):
 1. Nächstes Element zum **Rohblick**.
 2. Plus `CalibrationModel` (Ist-Zustand).
-3. Plus Drift-Kompensation (A, dann B).
+3. Plus Drift Compass, Drift Pilot, Gaze Map und Head Compass in dieser Reihenfolge; Silent Align optional.
 4. Plus Spielzustand als Prior.
 5. Plus gelernter Ranker.
 
 Der Drift-Plot (Fehler über Zeit, mit und ohne Kompensation) ist das erste vorzeigbare Ergebnis.
 
+**Zwischenstand 09.12.2026:** Auf drei neuen Runs mit denselben 159 auswertbaren Klicks bei 150 ms Vorlauf erreicht der Rohblick Top-1 116/159, Steady Start 95/159 und Gaze Map sowie Head Compass je 112/159. Roh- und kalibrierte Fixationen werden getrennt erkannt; gewertet wird nur ihre Schnittmenge. Gaze Map trifft bei 12 Klicks allein, der Rohblick bei 16.
+
+Die Driftmodelle wurden zusätzlich direkt auf dem Rohblick getestet. Raw Drift Compass erreicht 122/159: Bei 10 Klicks trifft nur das Modell, bei 4 nur der unveränderte Rohblick; die drei Runs ergeben +1, +6 und −1 Treffer. Raw Drift Pilot erreicht 121/159. Das ist ein explorativer Hinweis, noch kein belastbarer Wirksamkeitsnachweis. Die Modelle laufen ausschließlich im Replay und verwenden frühere Klicks, keine zukünftigen Ereignisse.
+
 ## 9. Roadmap mit Abnahmekriterien
 
-- [ ] **0. GazeRecorder:** eigener Thread, Beam-Samples mit SDK- und lokalem Zeitstempel, Head Pose, JSONL-Log. *Abnahme:* tatsächliche Samplerate ausgewiesen (Ziel nahe 100 Hz), keine Lücken über 30 s Aufnahme.
-- [ ] **1. Fixationsdetektor** (I-DT) mit Unit-Tests auf aufgezeichneten Daten.
-- [ ] **2. Mod-Bridge:** Snapshot und Klick-Events. *Abnahme:* Testbild-Check der Koordinaten (Abweichung unter 2 px), Klick-Event enthält korrekten Node.
+- [x] **0. GazeRecorder:** Beam-Samples mit SDK- und lokalem Zeitstempel, Head Pose, JSONL-Log. Aufnahme über 2:39 min geprüft: ca. 98 Hz, keine verworfenen Einträge, größte Sample-Lücke ca. 23 ms.
+- [x] **1. Fixationsdetektor** (I-DT) mit Tests auf synthetischen und aufgezeichneten Daten. Die Schwellen sind noch nicht gegen manuelle Fixationslabels validiert.
+- [ ] **2. Mod-Bridge:** Snapshot und Klick-Events. Rechtecke und mehrere Klick-IDs wurden manuell geprüft; eine separate 2-Pixel-Messung entfällt. Weitere Spielziele und Klicktypen sind noch nicht vollständig abgedeckt.
 - [ ] **3. Aufnahme von 3–5 Runs** passiv, Replay-Tool mit Baselines 1–2. *Abnahme:* Metriken pro Run als CSV.
-- [ ] **4. DriftCompensator A, dann B,** prequential gegen Baseline 2. *Abnahme:* Fehlerkurve über Zeit flacher als ohne Kompensation.
+- [ ] **4. Driftkorrektur:** Steady Start als Referenz; danach Drift Compass, Drift Pilot, Gaze Map, Head Compass und optional Silent Align in dieser Reihenfolge. *Abnahme:* prequential auf denselben auswertbaren Klicks vergleichen; Fehler über die Zeit und Top-1/Top-3 pro Run einschließlich Ausschlüssen berichten. Eine Variante nur als Verbesserung bewerten, wenn die Daten sie gegenüber der Referenz stützen.
 - [ ] **5. TargetModel v0, dann v1.** *Abnahme:* Lernkurve steigt über die Runs.
 - [ ] **6. Closed Loop:** Overlay mit Favorit (ohne Cursorsteuerung), danach optional sanftes Snapping mit Hysterese über die bestehende Pipeline (`CursorController`).
 

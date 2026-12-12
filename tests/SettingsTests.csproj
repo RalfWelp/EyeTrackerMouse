@@ -10,6 +10,7 @@
     <Compile Include="..\AppSettings.cs" Link="AppSettings.cs" />
     <Compile Include="..\SettingsStore.cs" Link="SettingsStore.cs" />
     <Compile Include="..\WindowsInput.cs" Link="WindowsInput.cs" />
+    <Compile Include="..\TimedMouseClick.cs" Link="TimedMouseClick.cs" />
     <Compile Include="..\SettingsForm.cs" Link="SettingsForm.cs" />
     <Compile Include="..\ThemeManager.cs" Link="ThemeManager.cs" />
     <Compile Include="..\TrackingRecovery.cs" Link="TrackingRecovery.cs" />
@@ -22,7 +23,19 @@
     <Compile Include="..\GazeRecorder.cs" Link="GazeRecorder.cs" />
     <Compile Include="..\GameBridge.cs" Link="GameBridge.cs" />
     <Compile Include="..\GameBridgeView.cs" Link="GameBridgeView.cs" />
+    <Compile Include="..\GameBridgeOverlay.cs" Link="GameBridgeOverlay.cs" />
+    <Compile Include="..\SelectionOverlay.cs" Link="SelectionOverlay.cs" />
+    <Compile Include="..\Targeting\FixationDetector.cs" Link="FixationDetector.cs" />
+    <Compile Include="..\Targeting\CandidateRanking.cs" Link="CandidateRanking.cs" />
+    <Compile Include="..\Targeting\CandidateSelection.cs" Link="CandidateSelection.cs" />
+    <Compile Include="..\Targeting\CandidateClick.cs" Link="CandidateClick.cs" />
+    <Compile Include="..\Targeting\AimFollow.cs" Link="AimFollow.cs" />
+    <Compile Include="..\Targeting\ReplayEngine.cs" Link="ReplayEngine.cs" />
+    <Compile Include="..\Targeting\DriftModel.cs" Link="DriftModel.cs" />
+    <Compile Include="..\Targeting\DriftReplay.cs" Link="DriftReplay.cs" />
     <Compile Include="..\mod\Sts2GazeBridge\BridgeMessages.cs" Link="BridgeMessages.cs" />
+    <Compile Include="..\mod\Sts2GazeBridge\MouseGesture.cs" Link="MouseGesture.cs" />
+    <Compile Include="..\mod\Sts2GazeBridge\PlayZoneGeometry.cs" Link="PlayZoneGeometry.cs" />
     <Compile Include="..\FilenameFormats.cs" Link="FilenameFormats.cs" />
   </ItemGroup>
 </Project>

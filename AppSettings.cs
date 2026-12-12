@@ -55,6 +55,11 @@ internal sealed record AppSettings
     public int ManualYRightGainPercent { get; init; } = 100;
     public int ManualXExpo { get; init; }
     public int ManualYExpo { get; init; }
+    public int SelectionGradientStartRgb { get; init; } = 0x32D7FF;
+    public int SelectionGradientEndRgb { get; init; } = 0x965BFF;
+    public int SelectionOpacityPercent { get; init; } = 85;
+    public int SelectionBorderWidth { get; init; } = 4;
+    public int SelectionCornerRadius { get; init; } = 14;
 
     public static AppSettings CreateDefault() => new()
     {
@@ -103,6 +108,10 @@ internal sealed record AppSettings
             ManualYRightGainPercent < 100 || ManualYRightGainPercent > 200 ||
             ManualXExpo < 0 || ManualXExpo > 100 || ManualYExpo < 0 || ManualYExpo > 100)
             throw new InvalidDataException("Manual curve multipliers must be between 1.00 and 2.00, and expo between 0 and 100%.");
+        if (SelectionGradientStartRgb is < 0 or > 0xFFFFFF || SelectionGradientEndRgb is < 0 or > 0xFFFFFF ||
+            SelectionOpacityPercent is < 10 or > 100 || SelectionBorderWidth is < 1 or > 12 ||
+            SelectionCornerRadius is < 0 or > 40)
+            throw new InvalidDataException("Invalid selection overlay colours, opacity, border width or corner radius.");
     }
 
     public static bool IsAllowedKey(Keys key) =>

@@ -4,6 +4,10 @@ using System.Net.Sockets;
 using System.Text.Json;
 using System.Threading.Channels;
 using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 using MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext;
 
@@ -23,6 +27,10 @@ internal sealed class Bridge
     private long nextErrorReport;
     private long nextSenderErrorReport;
     private long dropped;
+    private static readonly Func<NCardPlay, CardModel> GetCard =
+        AccessTools.PropertyGetter(typeof(NCardPlay), "Card").CreateDelegate<Func<NCardPlay, CardModel>>();
+    private static readonly Func<NMouseCardPlay, float> GetPlayZoneThreshold =
+        AccessTools.PropertyGetter(typeof(NMouseCardPlay), "PlayZoneThreshold").CreateDelegate<Func<NMouseCardPlay, float>>();
 
     public Bridge(SceneTree tree)
     {
@@ -37,7 +45,8 @@ internal sealed class Bridge
     {
         long now = Stopwatch.GetTimestamp();
         if (now < nextSnapshot) return;
-        nextSnapshot = now + Stopwatch.Frequency / 10;
+        nextSnapshot = nextSnapshot == 0 ? now + Stopwatch.Frequency / 30 :
+            Math.Max(nextSnapshot + Stopwatch.Frequency / 30, now);
         try
         {
             Window window = tree.Root;
@@ -48,6 +57,8 @@ internal sealed class Bridge
                 throw new InvalidOperationException("The game window has no valid size or scale.");
 
             var elements = new List<BridgeNode>();
+            var creatures = new List<NCreature>();
+            NMouseCardPlay? cardPlay = null;
             var pending = new Stack<Node>();
             pending.Push(window);
             while (pending.TryPop(out Node? node))
@@ -63,11 +74,52 @@ internal sealed class Bridge
                         control.ZIndex, control.IsEnabled,
                         hovered == control || (hovered != null && control.IsAncestorOf(hovered))));
                 }
+                if (node is NMouseCardPlay activePlay)
+                {
+                    if (cardPlay != null) throw new InvalidOperationException("Multiple active mouse card plays; targeting is ambiguous.");
+                    cardPlay = activePlay;
+                }
+                if (node is NCreature creature) creatures.Add(creature);
                 foreach (Node child in node.GetChildren()) pending.Push(child);
             }
 
+            BridgeAim? aim = null;
+            if (cardPlay != null)
+            {
+                var targets = new List<BridgeNode>();
+                TargetType type = GetCard(cardPlay).TargetType;
+                if (type == TargetType.AnyEnemy)
+                {
+                    NTargetManager? manager = NTargetManager.Instance;
+                    foreach (NCreature creature in creatures)
+                    {
+                        if (!creature.IsVisibleInTree() ||
+                            creature.Entity is not { IsEnemy: true, IsAlive: true, IsHittable: true } ||
+                            creature.Hitbox is not Control hitbox || !hitbox.IsVisibleInTree() ||
+                            hitbox.GetViewport() != window || hitbox.Size.X <= 0 || hitbox.Size.Y <= 0 ||
+                            (manager != null && manager.IsInSelection && !manager.AllowedToTargetNode(creature))) continue;
+                        if (targets.Count == 1000)
+                            throw new InvalidOperationException("The snapshot exceeds the receiver's 1000-target limit.");
+                        targets.Add(new BridgeNode(Id(creature), "NCreatureTarget", GetScreenRect(hitbox, position),
+                            creature.ZIndex, true, false));
+                    }
+                }
+                else if (type is TargetType.None or TargetType.Self or TargetType.AllEnemies or
+                         TargetType.RandomEnemy or TargetType.AllAllies)
+                {
+                    Rect2 visible = window.GetVisibleRect();
+                    if (PlayZoneGeometry.TryGetPoint(visible.Position.X, visible.Position.Y,
+                        visible.Size.X, visible.Size.Y, GetPlayZoneThreshold(cardPlay), out float x, out float y))
+                    {
+                        Vector2 screenPoint = window.GetScreenTransform() * new Vector2(x, y);
+                        targets.Add(new BridgeNode($"play-zone-{Id(cardPlay)}", "NCardPlayZone",
+                            [position.X + screenPoint.X - 1, position.Y + screenPoint.Y - 1, 2, 2], 0, true, false));
+                    }
+                }
+                aim = new BridgeAim(Id(cardPlay), type.ToString(), targets);
+            }
             Enqueue(new BridgeSnapshot("ui", ScreenName(),
-                new BridgeWindow(position.X, position.Y, size.X, size.Y, scale), elements));
+                new BridgeWindow(position.X, position.Y, size.X, size.Y, scale), elements, aim));
         }
         catch (Exception ex)
         {
@@ -75,7 +127,7 @@ internal sealed class Bridge
         }
     }
 
-    public void RecordClick(NClickableControl control, InputEvent inputEvent)
+    public void RecordClick(NClickableControl control, InputEvent inputEvent, bool? isDrag)
     {
         try
         {
@@ -85,7 +137,7 @@ internal sealed class Bridge
                 return;
             Vector2I position = DisplayServer.MouseGetPosition();
             Enqueue(new BridgeClick("click", ScreenName(), "left",
-                [position.X, position.Y], Id(control)));
+                [position.X, position.Y], Id(control), isDrag));
         }
         catch (Exception ex)
         {

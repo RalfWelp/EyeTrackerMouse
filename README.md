@@ -165,21 +165,174 @@ in the overlay test.
 Gaze Recorder writes one JSONL session file in the selected folder (by default
 `Documents\EyeTrackerMouse\GazeRecordings`). Each file starts with the settings,
 screen bounds, and calibration snapshot, then records callback-timestamped gaze,
-head pose, and tracking reception status changes. It writes to a `.partial` file
+head pose, and tracking reception status changes. With **Include game snapshots
+and clicks** selected, it also records validated Game Bridge events on the same
+local `Stopwatch` clock. Game timestamps represent UDP receipt time, not the
+instant of the in-game event; they are not synchronized to the SDK clock.
+It writes to a `.partial` file
 while recording and finalizes it as `.jsonl` when stopped; the recorder drains
 its queue on stop and application exit. Queue drops and writer errors are shown
 in the recorder tab. Recording is local, may include sensitive gaze/head-pose
 data, and does not capture video or transmit samples. Beam's own SDK behavior
 and privacy settings are separate.
 
+For a passive game run, calibrate gaze, start the Game Bridge listener and wait
+for fresh game data and gaze, then start the recorder with game events enabled.
+Cursor control is paused for the entire recording, and applying settings or a
+new calibration is disabled so the session snapshot remains valid. Stop the
+recording after each run; check that game snapshot and click counts are nonzero
+and dropped entries are zero. The bridge cannot guarantee delivery over UDP;
+missing events, unsupported game controls and drag-like mouse releases can
+still affect the results.
+
+The six drift radio buttons label a run; they do not activate a live model or
+change the mouse. Every recorded run can be replayed through all six variants.
+Install the updated mod with the game closed, then check **Game Bridge** shows
+`Gesture: click` for a normal click and `Gesture: drag` for a held/moved
+release on a supported control. `unknown` is not a safe training label. One
+combat control has been checked in-game for both classifications; other
+controls and edge cases are not yet validated.
+
+To compare the historical raw and calibrated baselines:
+
+```powershell
+dotnet run --project .\tools\Replay\Replay.csproj -- --output .\report.csv "C:\path\to\run1.jsonl" "C:\path\to\run2.jsonl"
+```
+
+The CSV contains one row per session, baseline and prediction horizon
+(300/150/0 ms before the received click), with top-1/top-3 hits, rates and
+excluded-click counts. Rates use only evaluated clicks; an empty rate means no
+eligible clicks. Candidates are enabled nodes from the most recent same-screen
+snapshot at the prediction time, at most 500 ms old. Ranking uses distance to
+the rectangle, breaking ties by node ID. The most recent fixation available
+at that time must end no more than 600 ms earlier; the calibrated baseline
+applies the recorded calibration and X/Y strengths before detecting fixations.
+No future samples or snapshots are used. Sessions with dropped recorder entries
+are rejected, but UDP loss cannot be detected by the current protocol. These
+two baselines may have different eligible-click counts. Do not interpret
+these initial metrics as ground truth. The report is created only if the
+destination does not already exist.
+
+For the experimental passive drift comparison:
+
+```powershell
+dotnet run --project .\tools\Replay\Replay.csproj -- --drift --output .\drift-report.csv "C:\path\to\run1.jsonl"
+```
+
+Each horizon evaluates raw gaze and all variants on the same eligible clicks.
+The raw and calibrated fixations are detected independently; a click is scored
+only when both fixations are available. Each adaptive variant is evaluated both
+on the calibrated fixation and, with a `Raw` prefix, directly on the raw
+fixation. Their model states and training observations are independent. The CSV
+also reports paired top-1 outcomes against raw gaze (both hit,
+only the variant hit, only raw hit) and raw-fixation exclusions. An observation
+can train a model only after its receipt and before the
+prediction cutoff; the click being predicted is never used. Drag and unknown
+gestures are excluded from both click training and scoring. Older recordings lack
+the gesture flag and therefore have no eligible click scores or click-based
+updates. The report includes exclusion and update counts; empty rates mean no
+eligible clicks. Only clicks whose cursor lies inside the matching fresh target
+rectangle can train the click-based models. Click position is a proxy for gaze
+intent, not necessarily the visual target centre.
+
+Steady Start is the calibrated baseline; Drift Compass learns an offset, Drift
+Pilot uses a filtered offset, Gaze Map learns a position-dependent correction,
+and Head Compass additionally uses relative recorded head-pose values. Head
+Compass skips training without a valid pose; on prediction it falls back to its
+position-only features, counted as `missing_head`. Head-pose scales and model
+parameters are exploratory, not validated physical measurements. Silent Align
+instead learns weakly from completed fixations near one small enabled node with
+no close competitor; it does not use click labels and can still learn an incorrect
+pseudo-label. Model states start fresh for each run and horizon. These methods
+are prototypes, not proven improvements; snapshots and clicks use local UDP
+receipt time and may be delayed or lost.
+
+The standalone fixation detector in `Targeting\FixationDetector.cs` is an
+offline building block; it does not yet affect cursor control or the recorder
+UI. It uses I-DT with a default 100 ms minimum duration and 40 px dispersion
+(horizontal range plus vertical range). Low/lost confidence or a gap over
+100 ms ends a fixation; the final fixation must be flushed at end of input.
+Thresholds are initial values, not yet validated against labeled fixations.
+
 ## Game Bridge
 
 The Game Bridge tab listens only when **Start listening** is selected, on UDP
 `127.0.0.1:47321`. It displays the latest screen, window, element rectangles,
 last click, message counts and stale snapshots. This is passive: it does not
-move the cursor, click, or yet record game events. A preliminary game-side
+move the cursor or click. The recorder can optionally save game events.
+A preliminary game-side
 sender is in [`mod\Sts2GazeBridge`](mod/Sts2GazeBridge); it must be built and
 installed before the game can send data.
+
+For a visual coordinate check, select **Start listening**, then **Show test
+overlay**, and focus the game. The click-through overlay draws enabled hitboxes
+in green, disabled hitboxes in gray, the hovered hitbox in yellow and the last
+clicked hitbox in cyan for five seconds. Hovered and clicked nodes show their type and ID. The
+overlay hides when the game loses focus or snapshots are more than two seconds
+old. Select **Hide test overlay** or stop listening to remove it. Compare the
+rectangles with the game's hitboxes (which may differ from the visible artwork)
+and verify that a click highlights the intended node. This is a visual aid, not
+an automatic subpixel accuracy measurement; exclusive fullscreen can prevent
+Windows overlays from appearing, so use windowed or borderless mode.
+
+### Gaze and dial selection test
+
+Configure Ulanzi Studio so the D100H dial sends **F14** when turned left and
+**F16** when turned right. The mapping and synthetic key delivery must be
+verified with the actual device; the application does not configure the dial.
+Start the Game Bridge listener, connect Beam, choose **Start gaze selection
+test**, and focus the game. A rounded gradient frame marks the nearest enabled
+candidate and shows its position in the list. The frame's two colours, opacity,
+border width and corner radius can be adjusted under **General Settings** and
+saved with **Apply**. The all-hitbox test overlay is independently optional.
+Turn the dial to move left or right by screen position; it stops at either
+end. When a combat hand card is selected, the dial traverses only hand cards;
+look at another control to select it. The order stays fixed after the first
+turn until a new stable fixation points to a different gaze target. Stale data, focus loss, a screen
+change or an unavailable selected target clears or resets the selection.
+
+This test uses raw gaze sampled by the UI timer (approximately 20 ms), not the
+full-rate recorded samples used for replay; it requires medium/high confidence,
+and snapshots at most 500 ms old. F14 and F16 are reserved only while the test
+is active with a focused game and fresh snapshots. Registration failures are
+shown in the Game Bridge tab. Focus and snapshot eligibility are polled about
+every 25 ms, and focus is checked again when a shortcut is processed. The mod
+targets 30 snapshots per second, subject to the game's frame rate; gaze
+selection still requires a stable fixation.
+**Stop gaze selection test** releases the shortcuts.
+By default the test pauses and prevents cursor control and remains passive.
+
+To try clicks, map two D100H buttons in Ulanzi Studio to **F17** (left click)
+and **F18** (right click), then explicitly select **Enable target clicks
+(F17/F18)**. With the game focused and a fresh, valid highlighted target, each
+press moves the cursor to its rectangle's centre and performs one click, with
+the mouse button held for approximately 100 ms before release. During that
+interval additional target actions and automatic cursor movement are paused;
+disabling click mode or losing game eligibility releases the button early. These
+shortcuts do not support dragging. If the target changes, disappears or is
+outside the game window or displays, no click is sent. F17/F18 are registered
+only while click mode is enabled, the game is focused and snapshots are fresh;
+registration and input errors are reported in the Game Bridge tab. Disable clicks
+or stop the selection test to release them. The existing F8 pause and F9
+movement controls retain their original roles.
+
+For combat hand cards, the click point is chosen from the part of the reported
+rectangle inside the game window and a display, excluding other card rectangles.
+If no such point is available, no click is sent. These rectangles are bounding
+boxes, so they cannot precisely describe rotated or otherwise obscured cards.
+
+With the updated game mod, taking a single-enemy combat card switches to enemy
+selection. While target clicks are enabled and gaze, game focus and snapshots
+are valid, the cursor moves to the currently highlighted enemy; the dial can
+change that choice and F17 confirms it. Cards with no individual target move
+the cursor into the game's play zone instead; F17 confirms. Other target types,
+such as individual allies, are not yet supported. Focus loss or stale data
+stops automatic movement.
+
+Starting a passive game recording disables target clicks; they must be explicitly
+enabled again after recording stops. The mod currently records left-click
+events only; manual selection overrides and right-clicks are not yet recorded.
+The application does not configure or verify the D100H button mapping.
 
 ### Build and install the mod
 

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\AppSettings.cs" Link="AppSettings.cs" />
+    <Compile Include="..\..\CalibrationModel.cs" Link="CalibrationModel.cs" />
+    <Compile Include="..\..\FilenameFormats.cs" Link="FilenameFormats.cs" />
+    <Compile Include="..\..\GameBridge.cs" Link="GameBridge.cs" />
+    <Compile Include="..\..\GazeRecorder.cs" Link="GazeRecorder.cs" />
+    <Compile Include="..\..\GazeSample.cs" Link="GazeSample.cs" />
+    <Compile Include="..\..\Targeting\FixationDetector.cs" Link="FixationDetector.cs" />
+    <Compile Include="..\..\Targeting\CandidateRanking.cs" Link="CandidateRanking.cs" />
+    <Compile Include="..\..\Targeting\ReplayEngine.cs" Link="ReplayEngine.cs" />
+    <Compile Include="..\..\Targeting\DriftModel.cs" Link="DriftModel.cs" />
+    <Compile Include="..\..\Targeting\DriftReplay.cs" Link="DriftReplay.cs" />
+  </ItemGroup>
+</Project>

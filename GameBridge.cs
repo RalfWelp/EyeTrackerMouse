@@ -25,19 +25,35 @@ internal sealed record GameNode(
 internal sealed record GameSnapshot(
     [property: JsonPropertyName("screen"), JsonRequired] string Screen,
     [property: JsonPropertyName("win"), JsonRequired] GameWindow Window,
-    [property: JsonPropertyName("nodes"), JsonRequired] GameNode[] Nodes);
+    [property: JsonPropertyName("nodes"), JsonRequired] GameNode[] Nodes,
+    [property: JsonPropertyName("aim")] GameAim? Aim = null);
+
+internal sealed record GameAim(
+    [property: JsonPropertyName("id"), JsonRequired] string Id,
+    [property: JsonPropertyName("target_type"), JsonRequired] string TargetType,
+    [property: JsonPropertyName("targets"), JsonRequired] GameNode[] Targets)
+{
+    [JsonIgnore]
+    public bool IsSupported => TargetType is "AnyEnemy" or "None" or "Self" or
+        "AllEnemies" or "RandomEnemy" or "AllAllies";
+}
 
 internal sealed record GameClick(
     [property: JsonPropertyName("screen"), JsonRequired] string Screen,
     [property: JsonPropertyName("btn"), JsonRequired] string Button,
     [property: JsonPropertyName("cursor"), JsonRequired] double[] Cursor,
-    [property: JsonPropertyName("node_id")] string? NodeId);
+    [property: JsonPropertyName("node_id")] string? NodeId,
+    [property: JsonPropertyName("is_drag")] bool? IsDrag = null);
+
+internal sealed record RecordedGameSnapshot(string Kind, long LocalReceiptTicks, GameSnapshot Snapshot);
+internal sealed record RecordedGameClick(string Kind, long LocalReceiptTicks, GameClick Click);
 
 internal sealed record GameBridgeState(
     GameSnapshot? Snapshot,
     GameClick? LastClick,
     long LastSnapshotTicks,
     long LastMessageTicks,
+    long LastClickTicks,
     long Snapshots,
     long Clicks,
     long InvalidMessages,
@@ -50,7 +66,7 @@ internal sealed class GameBridge : IDisposable
     private readonly CancellationTokenSource cancellation = new();
     private readonly Task receiveTask;
     private readonly object gate = new();
-    private GameBridgeState state = new(null, null, 0, 0, 0, 0, 0, null);
+    private GameBridgeState state = new(null, null, 0, 0, 0, 0, 0, 0, null);
 
     public GameBridge(int port = DefaultPort)
     {
@@ -61,6 +77,8 @@ internal sealed class GameBridge : IDisposable
 
     public int Port { get; }
     public GameBridgeState State { get { lock (gate) return state; } }
+    public event Action<RecordedGameSnapshot>? SnapshotReceived;
+    public event Action<RecordedGameClick>? ClickReceived;
 
     private async Task ReceiveAsync()
     {
@@ -69,6 +87,7 @@ internal sealed class GameBridge : IDisposable
             while (true)
             {
                 UdpReceiveResult packet = await client.ReceiveAsync(cancellation.Token).ConfigureAwait(false);
+                long now = Stopwatch.GetTimestamp();
                 try
                 {
                     using JsonDocument document = JsonDocument.Parse(packet.Buffer);
@@ -76,7 +95,6 @@ internal sealed class GameBridge : IDisposable
                     if (root.ValueKind != JsonValueKind.Object ||
                         !root.TryGetProperty("k", out JsonElement kind) || kind.ValueKind != JsonValueKind.String)
                         throw new JsonException("Missing message kind.");
-                    long now = Stopwatch.GetTimestamp();
                     switch (kind.GetString())
                     {
                         case "ui":
@@ -87,14 +105,17 @@ internal sealed class GameBridge : IDisposable
                                 Snapshot = snapshot, LastSnapshotTicks = now, LastMessageTicks = now,
                                 Snapshots = state.Snapshots + 1, Error = null
                             };
+                            SnapshotReceived?.Invoke(new RecordedGameSnapshot("gameSnapshot", now, snapshot));
                             break;
                         case "click":
                             GameClick click = root.Deserialize<GameClick>() ?? throw new JsonException("Missing click.");
                             Validate(click);
                             lock (gate) state = state with
                             {
-                                LastClick = click, LastMessageTicks = now, Clicks = state.Clicks + 1, Error = null
+                                LastClick = click, LastClickTicks = now, LastMessageTicks = now,
+                                Clicks = state.Clicks + 1, Error = null
                             };
+                            ClickReceived?.Invoke(new RecordedGameClick("gameClick", now, click));
                             break;
                         default:
                             throw new JsonException("Unknown message kind.");
@@ -114,14 +135,18 @@ internal sealed class GameBridge : IDisposable
         }
     }
 
-    private static void Validate(GameSnapshot snapshot)
+    internal static void Validate(GameSnapshot snapshot)
     {
         if (string.IsNullOrWhiteSpace(snapshot.Screen) || snapshot.Window is null ||
             snapshot.Window.Width <= 0 || snapshot.Window.Height <= 0 ||
             !double.IsFinite(snapshot.Window.Scale) || snapshot.Window.Scale <= 0 ||
             snapshot.Nodes is null || snapshot.Nodes.Length > 1000)
             throw new JsonException("Invalid snapshot, window or node count.");
-        foreach (GameNode? node in snapshot.Nodes)
+        if (snapshot.Aim is GameAim aim &&
+            (string.IsNullOrWhiteSpace(aim.Id) || string.IsNullOrWhiteSpace(aim.TargetType) ||
+             aim.Targets is null || aim.Targets.Length > 1000))
+            throw new JsonException("Invalid aiming state or target count.");
+        foreach (GameNode? node in snapshot.Nodes.Concat(snapshot.Aim?.Targets ?? []))
         {
             if (node is null || string.IsNullOrWhiteSpace(node.Id) || string.IsNullOrWhiteSpace(node.Class) ||
                 node.Rect is not { Length: 4 } || node.Rect.Any(value => !double.IsFinite(value)) ||
@@ -131,7 +156,7 @@ internal sealed class GameBridge : IDisposable
         }
     }
 
-    private static void Validate(GameClick click)
+    internal static void Validate(GameClick click)
     {
         if (string.IsNullOrWhiteSpace(click.Screen) || string.IsNullOrWhiteSpace(click.Button) ||
             click.Cursor is not { Length: 2 } || click.Cursor.Any(value => !double.IsFinite(value)))

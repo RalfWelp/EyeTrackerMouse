@@ -21,11 +21,18 @@ internal sealed record BridgeSnapshot(
     [property: JsonPropertyName("k")] string Kind,
     [property: JsonPropertyName("screen")] string Screen,
     [property: JsonPropertyName("win")] BridgeWindow Window,
-    [property: JsonPropertyName("nodes")] IReadOnlyList<BridgeNode> Nodes);
+    [property: JsonPropertyName("nodes")] IReadOnlyList<BridgeNode> Nodes,
+    [property: JsonPropertyName("aim")] BridgeAim? Aim = null);
+
+internal sealed record BridgeAim(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("target_type")] string TargetType,
+    [property: JsonPropertyName("targets")] IReadOnlyList<BridgeNode> Targets);
 
 internal sealed record BridgeClick(
     [property: JsonPropertyName("k")] string Kind,
     [property: JsonPropertyName("screen")] string Screen,
     [property: JsonPropertyName("btn")] string Button,
     [property: JsonPropertyName("cursor")] int[] Cursor,
-    [property: JsonPropertyName("node_id")] string NodeId);
+    [property: JsonPropertyName("node_id")] string NodeId,
+    [property: JsonPropertyName("is_drag")] bool? IsDrag = null);

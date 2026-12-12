@@ -29,6 +29,13 @@ internal sealed class SettingsForm : Form
     private readonly NumericUpDown resumeWindow = new() { Minimum = 1000, Maximum = 30000, Increment = 500 };
     private readonly CheckBox clickEnabled = new() { Text = "Enable keyboard left-click / drag", AutoSize = true };
     private readonly ComboBox clickKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
+    private readonly Button gradientStart = new() { AutoSize = true };
+    private readonly Button gradientEnd = new() { AutoSize = true };
+    private readonly NumericUpDown overlayOpacity = new() { Minimum = 10, Maximum = 100, Increment = 5 };
+    private readonly NumericUpDown overlayBorder = new() { Minimum = 1, Maximum = 12 };
+    private readonly NumericUpDown overlayRadius = new() { Minimum = 0, Maximum = 40 };
+    private int gradientStartRgb;
+    private int gradientEndRgb;
     private readonly Func<AppSettings, string?> apply;
     private AppSettings baseSettings;
 
@@ -79,6 +86,12 @@ internal sealed class SettingsForm : Form
         layout.Controls.Add(clickKey);
         layout.Controls.Add(new Label { Text = "Theme", AutoSize = true });
         layout.Controls.Add(theme);
+        layout.Controls.Add(new Label { Text = "Game selection overlay", AutoSize = true });
+        layout.Controls.Add(gradientStart);
+        layout.Controls.Add(gradientEnd);
+        AddParameter(layout, "Overlay opacity (%)", overlayOpacity);
+        AddParameter(layout, "Overlay border width (pixels)", overlayBorder);
+        AddParameter(layout, "Overlay corner radius (pixels)", overlayRadius);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(12, 3, 12, 8) };
         var load = new Button { Text = "Load...", AutoSize = true };
         var save = new Button { Text = "Save As...", AutoSize = true };
@@ -90,6 +103,8 @@ internal sealed class SettingsForm : Form
         useKalman.CheckedChanged += (_, _) => UpdateFilterControls();
         useAdaptive.CheckedChanged += (_, _) => UpdateFilterControls();
         useDeadZone.CheckedChanged += (_, _) => UpdateFilterControls();
+        gradientStart.Click += (_, _) => ChooseGradientColour(true);
+        gradientEnd.Click += (_, _) => ChooseGradientColour(false);
         SetValues(settings);
         ThemeManager.Apply(this, settings.Theme);
         load.Click += (_, _) => LoadProfile();
@@ -100,6 +115,22 @@ internal sealed class SettingsForm : Form
 
     private static NumericUpDown NoiseControl() =>
         new() { Minimum = 0.01m, Maximum = 100m, DecimalPlaces = 2, Increment = 0.05m };
+
+    private void ChooseGradientColour(bool start)
+    {
+        int rgb = start ? gradientStartRgb : gradientEndRgb;
+        using var dialog = new ColorDialog { Color = Color.FromArgb(255, Color.FromArgb(rgb)), FullOpen = true };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        if (start) gradientStartRgb = dialog.Color.ToArgb() & 0xFFFFFF;
+        else gradientEndRgb = dialog.Color.ToArgb() & 0xFFFFFF;
+        UpdateGradientButtons();
+    }
+
+    private void UpdateGradientButtons()
+    {
+        gradientStart.Text = $"Gradient start: #{gradientStartRgb:X6}...";
+        gradientEnd.Text = $"Gradient end: #{gradientEndRgb:X6}...";
+    }
 
     private static void AddParameter(FlowLayoutPanel layout, string text, NumericUpDown input)
     {
@@ -146,6 +177,12 @@ internal sealed class SettingsForm : Form
         clickEnabled.Checked = settings.KeyboardClickEnabled;
         clickKey.SelectedItem = settings.ClickKey;
         theme.SelectedIndex = settings.Theme == AppTheme.Dark ? 0 : 1;
+        gradientStartRgb = settings.SelectionGradientStartRgb;
+        gradientEndRgb = settings.SelectionGradientEndRgb;
+        overlayOpacity.Value = settings.SelectionOpacityPercent;
+        overlayBorder.Value = settings.SelectionBorderWidth;
+        overlayRadius.Value = settings.SelectionCornerRadius;
+        UpdateGradientButtons();
     }
 
     private AppSettings GetValues()
@@ -167,7 +204,10 @@ internal sealed class SettingsForm : Form
             AdaptiveProcessNoiseLow = adaptiveProcessLow.Value, AdaptiveProcessNoiseMedium = adaptiveProcessMedium.Value,
             AdaptiveProcessNoiseHigh = adaptiveProcessHigh.Value, AdaptiveMeasurementNoiseLow = adaptiveMeasurementLow.Value,
             AdaptiveMeasurementNoiseMedium = adaptiveMeasurementMedium.Value, AdaptiveMeasurementNoiseHigh = adaptiveMeasurementHigh.Value,
-            DeadZoneThreshold = deadZoneThreshold.Value, DeadZoneFreezeStrength = deadZoneFreeze.Value
+            DeadZoneThreshold = deadZoneThreshold.Value, DeadZoneFreezeStrength = deadZoneFreeze.Value,
+            SelectionGradientStartRgb = gradientStartRgb, SelectionGradientEndRgb = gradientEndRgb,
+            SelectionOpacityPercent = (int)overlayOpacity.Value, SelectionBorderWidth = (int)overlayBorder.Value,
+            SelectionCornerRadius = (int)overlayRadius.Value
         };
         result.Validate();
         return result;
