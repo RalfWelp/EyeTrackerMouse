@@ -1,7 +1,7 @@
 # Historical document
 
 This describes an earlier prototype. For the current settings and calibration
-workflow, see [README.md](README.md).
+workflow, see [README.md](../../README.md).
 
 # 🎯 EyeTrackerMouse Accuracy Features - Quick Reference
 

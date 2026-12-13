@@ -1,7 +1,7 @@
 # Historical document
 
 This describes an earlier prototype and removed accuracy tests. For the current
-filter pipeline and calibration workflow, see [README.md](README.md).
+filter pipeline and calibration workflow, see [README.md](../../README.md).
 
 # Accuracy Improvements - Technical Documentation
 

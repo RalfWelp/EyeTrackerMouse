@@ -197,8 +197,8 @@ Empfohlene Fortsetzung:
 ## Dateien und Reproduzierbarkeit
 
 - Roadmap: [PLAN_GazeTargeting.md](./PLAN_GazeTargeting.md)
-- Replay: [tools/Replay](./tools/Replay), Modelle und Auswertung:
-  [Targeting](./Targeting)
+- Replay: [tools/Replay](../tools/Replay), Modelle und Auswertung:
+  [Targeting](../src/Targeting)
 - Lokale Ergebnisse im Ordner `Documents\EyeTrackerMouse\GazeRecordings`:
   - `replay_2026_12_09.csv`: frühere Baseline der vier Runs.
   - `paired_replay_2026_12_09.csv`: gepaarter Vergleich vor Raw-Drift.

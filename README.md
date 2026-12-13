@@ -1,8 +1,18 @@
-# Beam gaze mouse prototype
+# Project Heimdall
 
 This Windows prototype moves the cursor using Beam gaze coordinates and optionally
 provides a keyboard-operated left mouse button. It is an experiment, not a replacement for an emergency or accessibility
 input device: keep a regular mouse available.
+
+The project was previously called EyeTrackerMouse. Its existing project file,
+executable name and data directories retain that name for compatibility.
+
+## License
+
+The project's own code is licensed under the [MIT License](LICENSE).
+Third-party components, including the Beam SDK and game assemblies, are subject
+to their own terms. Rights to the workshop banner remain to be clarified; see
+the [license review](docs/LIZENZ_ANALYSE.md).
 
 ## Gaze processing
 
@@ -247,7 +257,7 @@ pseudo-label. Model states start fresh for each run and horizon. These methods
 are prototypes, not proven improvements; snapshots and clicks use local UDP
 receipt time and may be delayed or lost.
 
-The standalone fixation detector in `Targeting\FixationDetector.cs` is an
+The standalone fixation detector in `src\Targeting\FixationDetector.cs` is an
 offline building block; it does not yet affect cursor control or the recorder
 UI. It uses I-DT with a default 100 ms minimum duration and 40 px dispersion
 (horizontal range plus vertical range). Low/lost confidence or a gap over
@@ -390,24 +400,17 @@ once.
 
 ## Code structure
 
-- `Program.cs` starts the application.
-- `SingleInstance.cs` prevents simultaneous application instances.
-- `MainForm.cs` provides the interface and coordinates tracking and control.
-- `BeamTrackingClient.cs` connects to Beam and retrieves tracking data.
-- `GazeRecorder.cs` writes bounded-queue JSONL gaze recordings.
-- `CalibrationForm.cs` collects gaze and click pairs; `CalibrationModel.cs`
-  fits, applies, and saves the correction.
-- `GazeCorrectionView.cs` displays the calibration grid and edits manual curves.
-- `CursorController.cs` integrates advanced filtering pipeline.
-  - `KalmanFilter.cs` - Kalman filter implementation (1D and 2D)
-  - `AdaptiveFilterConfig.cs` - Adaptive smoothing by confidence
-  - `VelocityDeadZone.cs` - Stationary gaze detection and drift reduction
-- `WindowsInput.cs` handles the Windows hotkey, key state, and cursor APIs.
-- `AppSettings.cs`, `SettingsStore.cs`, and `SettingsForm.cs` define, persist,
-  and edit configuration profiles.
-- `ThemeManager.cs` applies the selected theme to application windows.
-- `TrackingRecovery.cs` tracks the automatic-resume window; `KeyboardClick.cs`
-  manages the keyboard hook and simulated left mouse button.
+- `src\UI` contains the main window, settings form, and themes.
+- `src\Tracking` connects to Beam and handles cursor filtering and recovery.
+- `src\Calibration` contains gaze correction and calibration views.
+- `src\Input` manages keyboard hooks, hotkeys, and mouse input.
+- `src\GameBridge` receives and displays game information and overlays.
+- `src\Recording` writes JSONL gaze and optional game recordings.
+- `src\Settings` defines and persists application settings.
+- `src\Targeting` contains target selection and replay logic.
+- `mod\Sts2GazeBridge`, `tools\Replay`, and `tests` contain the mod, replay
+  application, and tests.
+- `docs` contains the roadmap, architecture diagrams, and historical documents.
 
 Run the configuration checks with `dotnet run --project tests\SettingsTests.csproj`.
 

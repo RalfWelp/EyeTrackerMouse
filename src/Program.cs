@@ -2,6 +2,8 @@ namespace EyeTrackerMouse;
 
 internal static class Program
 {
+    internal const string ProductName = "Project Heimdall";
+
     [STAThread]
     private static void Main()
     {
@@ -14,14 +16,14 @@ internal static class Program
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or WaitHandleCannotBeOpenedException)
         {
             MessageBox.Show($"Could not check whether another instance is running: {ex.Message}",
-                "EyeTrackerMouse", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ProductName, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
         using (instance)
         {
             if (!instance.Acquired)
             {
-                MessageBox.Show("EyeTrackerMouse is already running.", "EyeTrackerMouse",
+                MessageBox.Show($"{ProductName} is already running.", ProductName,
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }

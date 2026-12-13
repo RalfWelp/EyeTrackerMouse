@@ -78,7 +78,7 @@ internal sealed class MainForm : Form
     public MainForm()
     {
         keyboardClick = new KeyboardClick(CanClick, OnKeyboardClickError);
-        Text = "Beam gaze mouse prototype";
+        Text = Program.ProductName;
         ClientSize = new Size(1600, 1000);
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(700, 400);
