@@ -5,9 +5,9 @@ Ablageort im Repo (Vorschlag): `docs/PLAN_GazeTargeting.md`
 
 ## 0. mögliche nächste Schritte = Ideensammlung
 
-[ ] SysML Blockdiagramm des kompletten Systems zum besseren Verständnis welche Module welche Abhängigkeiten haben.
-[ ] Overlay Rahmen mit transparentem Verlauf nach außen über ca. 10 px und entfernen der Zahl oben Links am Rahmen
-[ ] Benutzeroberfläche aufs Wesentliche reduzieren aber dafür hübsch machen. wesentliche Features:
+1. SysML Blockdiagramm des kompletten Systems zum besseren Verständnis welche Module welche Abhängigkeiten haben.
+2. Overlay Rahmen mit transparentem Verlauf nach außen über ca. 10 px und entfernen der Zahl oben Links am Rahmen
+3. Benutzeroberfläche aufs Wesentliche reduzieren aber dafür hübsch machen. wesentliche Features:
 - Keybindings: Einstellen der Click  und Rotation tasten.
 - GamenBridge mit Profilauswahl (derzeit nur Slay the Spire II
 - Visual: Overlay konfigurieren (Farbe Transparenz, Linienbreite, dicke des transparenten Verlaufs nach außen mit Vorschau 
