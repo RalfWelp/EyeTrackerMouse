@@ -3,6 +3,21 @@
 Stand: 2026-12-06 · Recorder, Fixationsdetektor und vorläufige Mod-Bridge implementiert; gemeinsame Runs stehen aus.
 Ablageort im Repo (Vorschlag): `docs/PLAN_GazeTargeting.md`
 
+## 0. mögliche nächste Schritte = Ideensammlung
+
+[ ] SysML Blockdiagramm des kompletten Systems zum besseren Verständnis welche Module welche Abhängigkeiten haben.
+[ ] Overlay Rahmen mit transparentem Verlauf nach außen über ca. 10 px und entfernen der Zahl oben Links am Rahmen
+[ ] Benutzeroberfläche aufs Wesentliche reduzieren aber dafür hübsch machen. wesentliche Features:
+- Keybindings: Einstellen der Click  und Rotation tasten.
+- GamenBridge mit Profilauswahl (derzeit nur Slay the Spire II
+- Visual: Overlay konfigurieren (Farbe Transparenz, Linienbreite, dicke des transparenten Verlaufs nach außen mit Vorschau 
+- Alle anderen Features können in den Developer Bereich verschoben werden
+Developer Bereich mit Debug und experimentellen Features
+- hinzufügen von Piktogrammen (gibt's da vielleicht open source Piktogramm Datenbanken?)
+- Gesamte Oberfläche im Flat Design dark mode mit Orange als Akzentfarbe z.B. für Graphen oder Piktogramme 
+
+[ ] 
+
 ## 1. Ziel
 
 Ich schaue ohne Nachdenken auf das Objekt, das ich klicken will. Das System erkennt, welches Objekt das ist, und wird darin **über Zeit besser**. Der Klick bleibt manuell. Zusätzlich kompensiert das System den Drift des Webcam-Trackers automatisch (beobachtet: ohne Kompensation halbiert sich die Genauigkeit über die Sitzung).
