@@ -7,16 +7,20 @@ Ablageort im Repo (Vorschlag): `docs/PLAN_GazeTargeting.md`
 
 1. SysML Blockdiagramm des kompletten Systems zum besseren Verständnis welche Module welche Abhängigkeiten haben.
 2. Overlay Rahmen mit transparentem Verlauf nach außen über ca. 10 px und entfernen der Zahl oben Links am Rahmen
-3. Benutzeroberfläche aufs Wesentliche reduzieren aber dafür hübsch machen. wesentliche Features:
-- Keybindings: Einstellen der Click  und Rotation tasten.
-- GamenBridge mit Profilauswahl (derzeit nur Slay the Spire II
-- Visual: Overlay konfigurieren (Farbe Transparenz, Linienbreite, dicke des transparenten Verlaufs nach außen mit Vorschau 
-- Alle anderen Features können in den Developer Bereich verschoben werden
+3. Benutzeroberfläche aufs Wesentliche reduzieren und etwas hübsch machen. hier wäre spannend welche unterschiedlichen Möglichkeiten es gibt das UI zu bauen. 
+ - hinzufügen von Piktogrammen (gibt's da vielleicht open source Piktogramm Datenbanken?)
+ - Gesamte Oberfläche im Flat Design dark mode mit Orange als Akzentfarbe z.B. für Graphen oder Piktogramme
+wesentliche Features:
+ - Keybindings: Einstellen der Click  und Rotation tasten.
+ - GamenBridge mit Profilauswahl (derzeit nur Slay the Spire II
+ - Visual: Overlay konfigurieren (Farbe Transparenz, Linienbreite, dicke des transparenten Verlaufs nach außen mit Vorschau 
+ - Alle anderen Features können in den Developer Bereich verschoben werden
 Developer Bereich mit Debug und experimentellen Features
-- hinzufügen von Piktogrammen (gibt's da vielleicht open source Piktogramm Datenbanken?)
-- Gesamte Oberfläche im Flat Design dark mode mit Orange als Akzentfarbe z.B. für Graphen oder Piktogramme 
 
-[ ] 
+4.Lizenz-Check des Projektes.
+ - welche haben wir benutzt? 
+ - welche Auswirkungen hat das?
+
 
 ## 1. Ziel
 
