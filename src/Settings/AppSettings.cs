@@ -18,6 +18,69 @@ internal enum GazeCorrectionMode
     Manual
 }
 
+internal sealed record OverlayProfile(
+    [property: System.Text.Json.Serialization.JsonRequired] string Name,
+    [property: System.Text.Json.Serialization.JsonRequired] int StartRgb,
+    [property: System.Text.Json.Serialization.JsonRequired] int EndRgb,
+    [property: System.Text.Json.Serialization.JsonRequired] int Opacity,
+    [property: System.Text.Json.Serialization.JsonRequired] int BorderWidth,
+    [property: System.Text.Json.Serialization.JsonRequired] int CornerRadius)
+{
+    public static OverlayProfile FromSettings(string name, AppSettings settings) =>
+        new(name, settings.SelectionGradientStartRgb, settings.SelectionGradientEndRgb,
+            settings.SelectionOpacityPercent, settings.SelectionBorderWidth, settings.SelectionCornerRadius);
+
+    public AppSettings ApplyTo(AppSettings settings) => settings with
+    {
+        SelectionGradientStartRgb = StartRgb, SelectionGradientEndRgb = EndRgb,
+        SelectionOpacityPercent = Opacity, SelectionBorderWidth = BorderWidth, SelectionCornerRadius = CornerRadius
+    };
+
+    public void Validate()
+    {
+        if (string.IsNullOrWhiteSpace(Name) || Name != Name.Trim() || Name.Length > 40 || Name.Any(char.IsControl))
+            throw new InvalidDataException("Overlay profile names must contain 1–40 characters without surrounding whitespace.");
+        if (StartRgb is < 0 or > 0xFFFFFF || EndRgb is < 0 or > 0xFFFFFF ||
+            Opacity is < 10 or > 100 || BorderWidth is < 1 or > 12 || CornerRadius is < 0 or > 40)
+            throw new InvalidDataException($"Invalid overlay settings in profile '{Name}'.");
+    }
+}
+
+internal sealed class OverlayProfileSet : IEquatable<OverlayProfileSet>
+{
+    public required OverlayProfile[] Profiles { get; init; }
+    public required string ActiveName { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public OverlayProfile Active => Profiles.First(profile => profile.Name == ActiveName);
+
+    public void Validate()
+    {
+        if (Profiles == null || Profiles.Length == 0 || Profiles.Length > 100 || string.IsNullOrWhiteSpace(ActiveName))
+            throw new InvalidDataException("Overlay profiles must contain 1–100 entries and an active profile.");
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (OverlayProfile? profile in Profiles)
+        {
+            if (profile == null) throw new InvalidDataException("Overlay profiles cannot contain empty entries.");
+            profile.Validate();
+            if (!names.Add(profile.Name)) throw new InvalidDataException($"Duplicate overlay profile name: {profile.Name}.");
+        }
+        if (!Profiles.Any(profile => profile.Name == ActiveName))
+            throw new InvalidDataException("The active overlay profile does not exist.");
+    }
+
+    public bool Equals(OverlayProfileSet? other) =>
+        other != null && ActiveName == other.ActiveName && Profiles.SequenceEqual(other.Profiles);
+    public override bool Equals(object? obj) => obj is OverlayProfileSet other && Equals(other);
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(ActiveName);
+        foreach (OverlayProfile profile in Profiles) hash.Add(profile);
+        return hash.ToHashCode();
+    }
+}
+
 internal sealed record AppSettings
 {
     public required int Version { get; init; }
@@ -60,6 +123,30 @@ internal sealed record AppSettings
     public int SelectionOpacityPercent { get; init; } = 85;
     public int SelectionBorderWidth { get; init; } = 4;
     public int SelectionCornerRadius { get; init; } = 14;
+    public OverlayProfileSet? OverlayProfiles { get; init; }
+
+    public OverlayProfileSet GetOverlayProfiles() => OverlayProfiles ?? new OverlayProfileSet
+    {
+        ActiveName = "Current",
+        Profiles =
+        [
+            OverlayProfile.FromSettings("Current", this),
+            new("Gold", 0xE8B94F, 0xF6D991, 85, 4, 14),
+            new("Beam", 0x32D7FF, 0x965BFF, 85, 4, 14),
+            new("Teal", 0x22D3B6, 0x0EA5A6, 85, 4, 14)
+        ]
+    };
+
+    public AppSettings SynchronizeActiveOverlay()
+    {
+        if (OverlayProfiles == null) return this;
+        OverlayProfile updated = OverlayProfile.FromSettings(OverlayProfiles.ActiveName, this);
+        return this with { OverlayProfiles = new OverlayProfileSet
+        {
+            ActiveName = OverlayProfiles.ActiveName,
+            Profiles = OverlayProfiles.Profiles.Select(profile => profile.Name == updated.Name ? updated : profile).ToArray()
+        } };
+    }
 
     public static AppSettings CreateDefault() => new()
     {
@@ -112,6 +199,12 @@ internal sealed record AppSettings
             SelectionOpacityPercent is < 10 or > 100 || SelectionBorderWidth is < 1 or > 12 ||
             SelectionCornerRadius is < 0 or > 40)
             throw new InvalidDataException("Invalid selection overlay colours, opacity, border width or corner radius.");
+        if (OverlayProfiles != null)
+        {
+            OverlayProfiles.Validate();
+            if (OverlayProfile.FromSettings(OverlayProfiles.ActiveName, this) != OverlayProfiles.Active)
+                throw new InvalidDataException("The active overlay profile does not match the selection overlay settings.");
+        }
     }
 
     public static bool IsAllowedKey(Keys key) =>

@@ -1,0 +1,23 @@
+<Window x:Class="EyeTrackerMouse.VisualProfileSaveWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Save visual profile" Width="480" SizeToContent="Height"
+        ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="#11141C" Foreground="#F3F4F7" FontFamily="Segoe UI">
+    <StackPanel Margin="24">
+        <TextBlock Text="Save visual profile" FontSize="24" FontWeight="SemiBold"/>
+        <TextBlock x:Name="Prompt" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,8,0,16"/>
+        <TextBlock Text="Name for a new profile" Foreground="#C6CCD6" Margin="0,0,0,5"/>
+        <TextBox x:Name="NewProfileName" AutomationProperties.Name="New profile name"
+                 Background="#191E27" Foreground="#F3F4F7" BorderBrush="#667384" CaretBrush="#F3F4F7" Padding="9,7"/>
+        <TextBlock x:Name="NameError" Foreground="#FFB1A8" TextWrapping="Wrap" Margin="0,6,0,0"/>
+        <WrapPanel Margin="0,16,0,0">
+            <Button x:Name="OverwriteProfile" Content="Overwrite" Style="{DynamicResource Action}"
+                    AutomationProperties.Name="Overwrite profile" Margin="0,0,8,8" Click="OverwriteClick"/>
+            <Button x:Name="SaveAsNewProfile" Content="Save as new" Style="{DynamicResource SecondaryAction}"
+                    AutomationProperties.Name="Save as new profile" Margin="0,0,8,8" Click="SaveAsNewClick"/>
+            <Button x:Name="CancelProfileSave" Content="Cancel" Style="{DynamicResource SecondaryAction}"
+                    AutomationProperties.Name="Cancel profile save" Margin="0,0,8,8" IsCancel="True"/>
+        </WrapPanel>
+    </StackPanel>
+</Window>

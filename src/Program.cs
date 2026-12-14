@@ -5,7 +5,7 @@ internal static class Program
     internal const string ProductName = "Project Heimdall";
 
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
         SingleInstance instance;
@@ -27,7 +27,15 @@ internal static class Program
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            Application.Run(new MainForm());
+            if (!args.Contains("--winforms", StringComparer.OrdinalIgnoreCase))
+            {
+                var application = new System.Windows.Application();
+                application.Run(new MainWindow());
+            }
+            else
+            {
+                Application.Run(new MainForm());
+            }
         }
     }
 }

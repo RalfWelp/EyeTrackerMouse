@@ -2,8 +2,10 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <Product>Project Heimdall</Product>
+    <ApplicationIcon>Assets\Heimdall.ico</ApplicationIcon>
     <TargetFramework>net11.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <PlatformTarget>x64</PlatformTarget>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -18,6 +20,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+    <PackageReference Include="MahApps.Metro.IconPacks.Lucide" Version="6.2.1" />
+    <Resource Include="Assets\Heimdall.png" />
+    <Resource Include="Assets\Heimdall.ico" />
+    <EmbeddedResource Include="Assets\Heimdall.ico" LogicalName="EyeTrackerMouse.Heimdall.ico" />
+    <None Update="THIRD_PARTY_NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Compile Remove="tests\**\*.cs" />
     <Compile Remove="mod\**\*.cs" />
     <Compile Remove="tools\**\*.cs" />

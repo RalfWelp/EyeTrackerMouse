@@ -36,6 +36,22 @@ From this directory:
 dotnet run
 ```
 
+The WPF interface starts by default. To use the legacy WinForms window:
+
+```powershell
+dotnet run -- --winforms
+```
+
+The WPF shell has status, gaze correction, gaze recorder, game bridge and
+grouped settings pages. Its interactive gaze-correction previews are WPF controls;
+the existing backend and some dialogs still use WinForms.
+The Heimdall logo appears in the WPF navigation, and the application icon is
+embedded in the executable and used for both WPF and WinForms windows.
+The WPF recorder uses the existing recording logic and safeguards. It has not
+yet been validated with a live tracker or game, and the planned language
+selection is not implemented. The original window remains available via `--winforms`.
+Existing settings and recordings are shared.
+
 For another SDK location:
 
 ```powershell
@@ -50,12 +66,40 @@ dotnet run -p:BeamSdkDir="C:\path\to\beam_eye_tracker_sdk-2.3.0"
 4. Press the shortcut again to pause. Keyboard clicking is disabled by default;
    enable it in General Settings to click and drag with the selected key.
 
-The main window has five tabs: **Status** shows live gaze, tracking status and
+The legacy window has five tabs: **Status** shows live gaze, tracking status and
 active settings; **Gaze Correction** edits correction; **Gaze Recorder** records
 raw gaze and head-pose samples; **Game Bridge** displays incoming game UI
 snapshots and clicks; **General Settings** contains the remaining
 options. Cursor control pauses while configuring and while the recorder tab is
-selected.
+selected. In the WPF preview, the sidebar opens WPF pages. General Settings
+groups cursor and keyboard, tracking recovery, filtering and appearance
+settings; edits apply only when **Apply** is selected. **Visual Settings**
+is a separate WPF sidebar page for selection-overlay profiles.
+Overlay colours use a dark picker with a visual palette, RGB sliders and hex
+input; cancelling the picker leaves the settings draft unchanged.
+The selection-overlay editor includes sliders and an inline schematic preview.
+It starts with **Gold**, **Beam**, **Teal**, and **Current**, which preserves the
+previous overlay appearance. Choose **New**, enter a name and select **Save
+profile** to save a new profile directly. Saving changes to an existing profile
+asks whether to overwrite it or save a separately named copy. Profile deletion
+requires confirmation; the active profile cannot be deleted. In **Game Bridge**,
+choosing a saved overlay profile activates and saves it immediately, pauses cursor
+control, and is blocked during game recording or if settings cannot be saved.
+Saving a visual profile does not apply unsaved General Settings edits. Overlay
+profiles remain included in full configuration exports; if they change after
+loading a configuration, reload the configuration before applying it.
+The WPF status dashboard distinguishes the SDK connection, fresh gaze and
+cursor state. Its live map plots raw and corrected gaze within the virtual
+desktop bounds (not individual monitors); points outside those bounds are not
+drawn. SDK confidence and the map are not accuracy measurements. Detailed
+active settings remain available in the expandable section.
+
+Status, General Settings, Visual Settings, Recorder, Gaze Correction and Game Bridge UI synchronization can be checked
+without starting tracking or an actual recording:
+
+```powershell
+dotnet run --project tests\WpfRecorderTests\WpfRecorderTests.csproj -c Release
+```
 
 Only one instance can run on the computer at a time. A second launch reports
 that the application is already running and exits after the message is dismissed.
@@ -266,10 +310,17 @@ Thresholds are initial values, not yet validated against labeled fixations.
 
 ## Game Bridge
 
+In the WPF preview, the game-profile dropdown currently contains only the
+built-in Slay the Spire 2 integration. **Add** and **Delete** are clickable
+previews; they do not create or remove profiles. Persistent game profiles and
+switching between integrations are not implemented yet.
+
 The Game Bridge tab listens only when **Start listening** is selected, on UDP
 `127.0.0.1:47321`. It displays the latest screen, window, element rectangles,
 last click, message counts and stale snapshots. This is passive: it does not
 move the cursor or click. The recorder can optionally save game events.
+The element list is hidden by default; select **Show element list** to display
+it, and **Hide element list** to hide it again. Its rows update in place.
 A preliminary game-side
 sender is in [`mod\Sts2GazeBridge`](mod/Sts2GazeBridge); it must be built and
 installed before the game can send data.
@@ -293,8 +344,9 @@ verified with the actual device; the application does not configure the dial.
 Start the Game Bridge listener, connect Beam, choose **Start gaze selection
 test**, and focus the game. A rounded gradient frame marks the nearest enabled
 candidate and shows its position in the list. The frame's two colours, opacity,
-border width and corner radius can be adjusted under **General Settings** and
-saved with **Apply**. The all-hitbox test overlay is independently optional.
+border width and corner radius can be adjusted and saved as an overlay profile under
+**Visual Settings**. Select the active overlay profile
+in **Game Bridge**. The all-hitbox test overlay is independently optional.
 Turn the dial to move left or right by screen position; it stops at either
 end. When a combat hand card is selected, the dial traverses only hand cards;
 look at another control to select it. The order stays fixed after the first

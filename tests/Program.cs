@@ -32,6 +32,36 @@ try
     };
     SettingsStore.Save(profile, original);
     Check(SettingsStore.Load(profile) == original, "profile round-trip");
+    OverlayProfileSet presets = original.GetOverlayProfiles();
+    Check(presets.ActiveName == "Current" && presets.Active == OverlayProfile.FromSettings("Current", original) &&
+          presets.Profiles.Select(item => item.Name).SequenceEqual(new[] { "Current", "Gold", "Beam", "Teal" }),
+        "legacy overlay values remain active alongside the three presets");
+    OverlayProfile gold = presets.Profiles.Single(item => item.Name == "Gold");
+    var selectedGold = gold.ApplyTo(original with
+    {
+        OverlayProfiles = new OverlayProfileSet { ActiveName = gold.Name, Profiles = presets.Profiles }
+    });
+    SettingsStore.Save(profile, selectedGold);
+    Check(SettingsStore.Load(profile) == selectedGold, "overlay profiles and active selection round-trip by value");
+    var changedLegacy = (selectedGold with { SelectionOpacityPercent = 45 }).SynchronizeActiveOverlay();
+    Check(changedLegacy.OverlayProfiles!.Active.Opacity == 45 && changedLegacy.OverlayProfiles.Profiles
+        .Single(item => item.Name == "Current").Opacity == original.SelectionOpacityPercent,
+        "legacy overlay edits update only the active profile");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, selectedGold with
+    {
+        OverlayProfiles = new OverlayProfileSet { ActiveName = "Gold", Profiles = [gold, gold with { Name = "gold" }] }
+    }), "duplicate overlay profile names rejected");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, selectedGold with
+    {
+        OverlayProfiles = new OverlayProfileSet { ActiveName = "Missing", Profiles = presets.Profiles }
+    }), "missing active overlay profile rejected");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, selectedGold with { SelectionBorderWidth = 9 }),
+        "active overlay and rendered values cannot diverge");
+    JsonObject brokenOverlay = JsonNode.Parse(File.ReadAllText(profile))!.AsObject();
+    brokenOverlay["OverlayProfiles"]!["Profiles"]![0]!.AsObject().Remove("Opacity");
+    File.WriteAllText(profile, brokenOverlay.ToJsonString());
+    Expect<JsonException>(() => SettingsStore.Load(profile), "incomplete overlay profile rejected");
+    SettingsStore.Save(profile, original);
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ManualYExpo = -25 }),
         "expo must increase outward");
     JsonObject legacySettings = JsonNode.Parse(File.ReadAllText(profile))!.AsObject();
@@ -1061,9 +1091,26 @@ try
                     "game bridge UI receives test snapshot");
                 typeof(GameBridgeView).GetMethod("RefreshState", flags)!.Invoke(gameView, null);
                 var list = FindControlOfType<ListView>(gameView)!;
+                Check(!gameView.DiagnosticsVisible && list.Items.Count == 0,
+                    "game bridge element list starts hidden and is not populated");
+                gameView.SetDiagnosticsVisible(true);
                 Check(list.Items.Count == 1 && list.Items[0].Text == "card_3" &&
                       list.Items[0].SubItems[6].Text.Contains("playable", StringComparison.Ordinal),
                     "game bridge UI displays received element and flags");
+                var existingRow = list.Items[0];
+                byte[] changed = Encoding.UTF8.GetBytes("""{"k":"ui","screen":"combat","win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1},"nodes":[{"id":"card_3","cls":"Card","rect":[650,720,180,260],"z":12,"enabled":true,"hovered":false,"flags":{"playable":false}}]}""");
+                sender.Send(changed, changed.Length, new IPEndPoint(IPAddress.Loopback, testBridge.Port));
+                Check(SpinWait.SpinUntil(() => testBridge.State.Snapshots == 2, 3000),
+                    "game bridge UI receives updated snapshot");
+                typeof(GameBridgeView).GetField("nextDiagnosticsUpdate", flags)!.SetValue(gameView, 0L);
+                typeof(GameBridgeView).GetMethod("RefreshState", flags)!.Invoke(gameView, null);
+                Check(ReferenceEquals(existingRow, list.Items[0]) &&
+                      list.Items[0].SubItems[2].Text.StartsWith("650", StringComparison.Ordinal) &&
+                      list.Items[0].SubItems[6].Text.Contains("false", StringComparison.Ordinal),
+                    "game bridge updates rows in place without rebuilding the list");
+                gameView.SetDiagnosticsVisible(false);
+                Check(!gameView.DiagnosticsVisible && list.Items.Count == 0,
+                    "game bridge element list can be hidden");
             }
 
             RectangleF overlayRect = GameBridgeOverlay.ToOverlayRectangle([-1750.5, 120.25, 100, 50], new Point(-1920, 0));

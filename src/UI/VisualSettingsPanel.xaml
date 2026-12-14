@@ -1,0 +1,88 @@
+<UserControl x:Class="EyeTrackerMouse.VisualSettingsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <Style x:Key="VisualLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#C6CCD6"/>
+            <Setter Property="Margin" Value="0,0,0,5"/>
+        </Style>
+        <Style x:Key="VisualInput" TargetType="TextBox">
+            <Setter Property="Background" Value="#191E27"/>
+            <Setter Property="Foreground" Value="#F3F4F7"/>
+            <Setter Property="BorderBrush" Value="#667384"/>
+            <Setter Property="CaretBrush" Value="#F3F4F7"/>
+            <Setter Property="SelectionBrush" Value="#B58A2E"/>
+            <Setter Property="Padding" Value="9,7"/>
+        </Style>
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel MaxWidth="1000" HorizontalAlignment="Stretch" Margin="12,10,12,24">
+            <TextBlock Text="Visual Settings" FontSize="30" FontWeight="SemiBold"/>
+            <TextBlock Text="Create and save selection overlay profiles. Choose the active profile in Game Bridge."
+                       Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,5,0,14"/>
+            <Border Style="{DynamicResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Selection overlay" FontSize="17" FontWeight="SemiBold"/>
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Profile to edit" Style="{StaticResource VisualLabel}"/>
+                            <ComboBox x:Name="OverlayEditorProfile" DisplayMemberPath="Label"
+                                      AutomationProperties.Name="Overlay profile to edit"
+                                      Style="{DynamicResource DarkCombo}" SelectionChanged="OverlayEditorSelectionChanged"/>
+                            <TextBlock Text="Profile name" Style="{StaticResource VisualLabel}" Margin="0,12,0,5"/>
+                            <TextBox x:Name="OverlayProfileName" Style="{StaticResource VisualInput}"
+                                     AutomationProperties.Name="Overlay profile name" TextChanged="OverlayNameChanged"/>
+                            <WrapPanel Margin="0,12,0,0">
+                                <Button x:Name="NewOverlayProfile" Content="New" Style="{DynamicResource SecondaryAction}"
+                                        AutomationProperties.Name="New overlay profile" Margin="0,0,8,8" Click="NewOverlayProfileClick"/>
+                                <Button x:Name="SaveOverlayProfile" Content="Save profile" Style="{DynamicResource Action}"
+                                        AutomationProperties.Name="Save overlay profile" Margin="0,0,8,8" Click="SaveOverlayProfileClick"/>
+                                <Button x:Name="DeleteOverlayProfile" Content="Delete" Style="{DynamicResource SecondaryAction}"
+                                        AutomationProperties.Name="Delete overlay profile" Margin="0,0,8,8" Click="DeleteOverlayProfileClick"/>
+                            </WrapPanel>
+                            <StackPanel x:Name="DeleteConfirmation" Orientation="Horizontal" Visibility="Collapsed">
+                                <Button x:Name="ConfirmDeleteOverlayProfile" Content="Confirm delete" Style="{DynamicResource SecondaryAction}"
+                                        AutomationProperties.Name="Confirm delete overlay profile" Margin="0,0,8,8" Click="ConfirmDeleteClick"/>
+                                <Button Content="Cancel" Style="{DynamicResource SecondaryAction}" Margin="0,0,8,8" Click="CancelDeleteClick"/>
+                            </StackPanel>
+                            <TextBlock x:Name="OverlayMessage" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                            <WrapPanel Margin="0,12,0,0">
+                                <Button x:Name="GradientStart" Style="{DynamicResource SecondaryAction}" Margin="0,0,10,8"
+                                        AutomationProperties.Name="Choose gradient start colour" Click="ChooseStartColour"/>
+                                <Button x:Name="GradientEnd" Style="{DynamicResource SecondaryAction}" Margin="0,0,10,8"
+                                        AutomationProperties.Name="Choose gradient end colour" Click="ChooseEndColour"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="OverlayOpacityLabel" Style="{StaticResource VisualLabel}"/>
+                            <Slider x:Name="OverlayOpacity" Minimum="10" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    AutomationProperties.Name="Overlay opacity percent" Style="{DynamicResource DarkSlider}" ValueChanged="OverlayControlChanged"/>
+                            <TextBlock x:Name="OverlayBorderLabel" Style="{StaticResource VisualLabel}" Margin="0,10,0,5"/>
+                            <Slider x:Name="OverlayBorder" Minimum="1" Maximum="12" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    AutomationProperties.Name="Overlay border width in pixels" Style="{DynamicResource DarkSlider}" ValueChanged="OverlayControlChanged"/>
+                            <TextBlock x:Name="OverlayRadiusLabel" Style="{StaticResource VisualLabel}" Margin="0,10,0,5"/>
+                            <Slider x:Name="OverlayRadius" Minimum="0" Maximum="40" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    AutomationProperties.Name="Overlay corner radius in pixels" Style="{DynamicResource DarkSlider}" ValueChanged="OverlayControlChanged"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="Live preview" FontWeight="SemiBold" Margin="0,0,0,7"/>
+                            <Grid Height="210" ClipToBounds="True">
+                                <Grid.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#263744" Offset="0"/><GradientStop Color="#10141B" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Grid.Background>
+                                <Ellipse Width="150" Height="150" Fill="#30444D" Opacity="0.55"/>
+                                <Ellipse Width="100" Height="100" Fill="#53635D" Opacity="0.4"/>
+                                <Border Background="#74231D25" Margin="38,46" CornerRadius="8"/>
+                                <TextBlock Text="TARGET" Foreground="#B6C5C6" FontSize="16" FontWeight="SemiBold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Border x:Name="OverlayPreview" Margin="38,46" IsHitTestVisible="False"/>
+                            </Grid>
+                            <TextBlock Text="Schematic game target · preview only" Foreground="#AEB6C3" Margin="0,6,0,0"/>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

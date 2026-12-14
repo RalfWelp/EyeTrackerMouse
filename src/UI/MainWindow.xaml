@@ -1,0 +1,858 @@
+<Window x:Class="EyeTrackerMouse.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wfi="clr-namespace:System.Windows.Forms.Integration;assembly=WindowsFormsIntegration"
+        xmlns:ui="clr-namespace:EyeTrackerMouse"
+        xmlns:icons="http://metro.mahapps.com/winfx/xaml/iconpacks"
+        Title="Project Heimdall" Width="1400" Height="900"
+        Icon="/EyeTrackerMouse;component/Assets/Heimdall.ico"
+        MinWidth="1000" MinHeight="700" WindowStartupLocation="CenterScreen"
+        Background="#11141C" Foreground="#F3F4F7" FontFamily="Segoe UI">
+    <Window.Resources>
+        <Style x:Key="NavButton" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#C6CCD6"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="14,11"/>
+            <Setter Property="Margin" Value="0,3"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid>
+                            <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="7">
+                                <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                            </Border>
+                            <Border x:Name="FocusOutline" BorderBrush="#E8B94F" BorderThickness="1" CornerRadius="7"
+                                    Opacity="0" IsHitTestVisible="False"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#27303C"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#393527"/>
+                                <Setter Property="Foreground" Value="#F3CB70"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="FocusOutline" Property="Opacity" Value="1"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="NavIcon" TargetType="icons:PackIconLucide">
+            <Setter Property="Width" Value="18"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="Margin" Value="0,0,12,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="#222832"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="20,16"/>
+            <Setter Property="Margin" Value="0,10,0,0"/>
+        </Style>
+        <Style x:Key="Action" TargetType="Button">
+            <Setter Property="Background" Value="#E8B94F"/>
+            <Setter Property="Foreground" Value="#17130F"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="17,10"/>
+            <Setter Property="Margin" Value="0,0,12,0"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="6">
+                                <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center"/>
+                            </Border>
+                            <Border x:Name="FocusOutline" BorderBrush="White" BorderThickness="1" CornerRadius="6"
+                                    Opacity="0" IsHitTestVisible="False"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Surface" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="FocusOutline" Property="Opacity" Value="1"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SecondaryAction" TargetType="Button" BasedOn="{StaticResource Action}">
+            <Setter Property="Background" Value="#38414E"/>
+            <Setter Property="Foreground" Value="#F3F4F7"/>
+        </Style>
+        <Style x:Key="ScrollThumb" TargetType="Thumb">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border x:Name="Surface" Background="#667384" CornerRadius="4" Margin="2"/>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#AEB6C3"/>
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#E8B94F"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ScrollPage" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Border Background="Transparent"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="DarkScrollBar" TargetType="ScrollBar">
+            <Setter Property="Width" Value="12"/>
+            <Setter Property="Background" Value="#191E27"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="6">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton x:Name="PageUp" Command="ScrollBar.PageUpCommand" Style="{StaticResource ScrollPage}"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource ScrollThumb}"/>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton x:Name="PageDown" Command="ScrollBar.PageDownCommand" Style="{StaticResource ScrollPage}"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Orientation" Value="Horizontal">
+                                <Setter Property="Width" Value="Auto"/>
+                                <Setter Property="Height" Value="12"/>
+                                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+                                <Setter TargetName="PART_Track" Property="Orientation" Value="Horizontal"/>
+                                <Setter TargetName="PageUp" Property="Command" Value="ScrollBar.PageLeftCommand"/>
+                                <Setter TargetName="PageDown" Property="Command" Value="ScrollBar.PageRightCommand"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource DarkScrollBar}"/>
+        <Style x:Key="DarkRadio" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#F3F4F7"/>
+            <Setter Property="Padding" Value="10,2,0,2"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid Background="Transparent">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Border x:Name="Outline" Width="18" Height="18" BorderBrush="#84909F" BorderThickness="1.5"
+                                    Background="#191E27" CornerRadius="9" VerticalAlignment="Center">
+                                <Ellipse x:Name="Dot" Width="8" Height="8" Fill="#E8B94F" Visibility="Collapsed"/>
+                            </Border>
+                            <ContentPresenter Grid.Column="1" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Outline" Property="BorderBrush" Value="#F6D991"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Outline" Property="BorderBrush" Value="#E8B94F"/>
+                                <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Outline" Property="BorderBrush" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="DarkCheckBox" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#F3F4F7"/>
+            <Setter Property="Padding" Value="10,2,0,2"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid Background="Transparent">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Border x:Name="Outline" Width="18" Height="18" BorderBrush="#84909F" BorderThickness="1.5"
+                                    Background="#191E27" CornerRadius="4" VerticalAlignment="Center">
+                                <Path x:Name="Check" Data="M 3,7 L 6,10 L 12,4" Stroke="#17130F" StrokeThickness="2"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Visibility="Collapsed"/>
+                            </Border>
+                            <ContentPresenter Grid.Column="1" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Outline" Property="BorderBrush" Value="#F6D991"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Outline" Property="Background" Value="#E8B94F"/>
+                                <Setter TargetName="Outline" Property="BorderBrush" Value="#E8B94F"/>
+                                <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Outline" Property="BorderBrush" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="DarkSlider" TargetType="Slider">
+            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Maximum" Value="100"/>
+            <Setter Property="TickFrequency" Value="1"/>
+            <Setter Property="IsSnapToTickEnabled" Value="True"/>
+            <Setter Property="SmallChange" Value="1"/>
+            <Setter Property="LargeChange" Value="10"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Height="24">
+                            <Border x:Name="Focus" BorderBrush="#F6D991" BorderThickness="1" CornerRadius="4" Visibility="Collapsed"/>
+                            <Border Height="4" Background="#667384" CornerRadius="2" Margin="8,0"/>
+                            <Track x:Name="PART_Track" Orientation="Horizontal"
+                                   Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                                   Value="{TemplateBinding Value}">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge" Style="{StaticResource ScrollPage}"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="18" Height="18">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Ellipse x:Name="Handle" Fill="#E8B94F" Stroke="#17130F" StrokeThickness="1"/>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Handle" Property="Fill" Value="#F6D991"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="Handle" Property="Fill" Value="White"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge" Style="{StaticResource ScrollPage}"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Setter TargetName="Focus" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="DarkComboItem" TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="#F3F4F7"/>
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Surface" Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="#38414E"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="Foreground" Value="#F6D991"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="DarkCombo" TargetType="ComboBox">
+            <Setter Property="Foreground" Value="#F3F4F7"/>
+            <Setter Property="Background" Value="#191E27"/>
+            <Setter Property="BorderBrush" Value="#667384"/>
+            <Setter Property="ItemContainerStyle" Value="{StaticResource DarkComboItem}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="Toggle" Focusable="False"
+                                          IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Surface" Background="{Binding Background, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                BorderThickness="1" CornerRadius="6">
+                                            <Path Data="M 0,0 L 4,4 L 8,0" Stroke="#C6CCD6" StrokeThickness="1.5"
+                                                  Width="8" Height="4" Stretch="Fill" HorizontalAlignment="Right" Margin="0,0,13,0"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Surface" Property="BorderBrush" Value="#F6D991"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter Margin="12,8,32,8" IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                              ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
+                                              VerticalAlignment="Center"/>
+                            <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}" Focusable="False" PopupAnimation="Fade">
+                                <Border Background="#222832" BorderBrush="#667384" BorderThickness="1" CornerRadius="6"
+                                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                        MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <ItemsPresenter/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter Property="BorderBrush" Value="#E8B94F"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="225"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <Border Background="#191E27">
+            <StackPanel x:Name="NavigationPanel" Margin="22,28,18,22" IsEnabled="False">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,28">
+                    <Image x:Name="BrandLogo" Source="/EyeTrackerMouse;component/Assets/Heimdall.png"
+                           Width="42" Height="42" Margin="0,0,10,0"
+                           AutomationProperties.Name="Project Heimdall logo"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="PROJECT" Foreground="#E8B94F" FontSize="13" FontWeight="Bold"/>
+                        <TextBlock Text="Heimdall" FontSize="25" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </StackPanel>
+                <TextBlock Text="CONTROL" FontSize="11" Foreground="#AEB6C3" Margin="12,0,0,8"/>
+                <RadioButton x:Name="StatusNav" Tag="0" AutomationProperties.Name="Status" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
+                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="House" Style="{StaticResource NavIcon}"/><TextBlock Text="Status"/></StackPanel>
+                </RadioButton>
+                <RadioButton x:Name="CorrectionNav" Tag="1" AutomationProperties.Name="Gaze Correction" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
+                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Eye" Style="{StaticResource NavIcon}"/><TextBlock Text="Gaze Correction"/></StackPanel>
+                </RadioButton>
+                <RadioButton x:Name="GameNav" Tag="3" AutomationProperties.Name="Game Bridge" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
+                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Gamepad2" Style="{StaticResource NavIcon}"/><TextBlock Text="Game Bridge"/></StackPanel>
+                </RadioButton>
+                <RadioButton x:Name="SettingsNav" Tag="4" AutomationProperties.Name="General Settings" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
+                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Settings" Style="{StaticResource NavIcon}"/><TextBlock Text="General Settings"/></StackPanel>
+                </RadioButton>
+                <RadioButton x:Name="VisualNav" Tag="visual" AutomationProperties.Name="Visual Settings" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
+                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Palette" Style="{StaticResource NavIcon}"/><TextBlock Text="Visual Settings"/></StackPanel>
+                </RadioButton>
+                <TextBlock Text="DEVELOPER" FontSize="11" Foreground="#AEB6C3" Margin="12,28,0,8"/>
+                <RadioButton x:Name="RecorderNav" Tag="2" AutomationProperties.Name="Gaze Recorder" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
+                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="CircleDot" Style="{StaticResource NavIcon}"/><TextBlock Text="Gaze Recorder"/></StackPanel>
+                </RadioButton>
+            </StackPanel>
+        </Border>
+        <Grid Grid.Column="1" Margin="24">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <TextBlock Text="WPF preview — migration in progress"
+                       Foreground="#F6D991" Margin="0,0,0,12" TextWrapping="Wrap"/>
+            <wfi:WindowsFormsHost x:Name="LegacyHost" Grid.Row="1"/>
+            <ui:SettingsPanel x:Name="SettingsPage" Grid.Row="1" Visibility="Collapsed"/>
+            <ui:VisualSettingsPanel x:Name="VisualPage" Grid.Row="1" Visibility="Collapsed"/>
+            <ScrollViewer x:Name="StatusPage" Grid.Row="1" Visibility="Collapsed"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel MaxWidth="900" HorizontalAlignment="Stretch" Margin="12,10,12,24">
+                    <TextBlock Text="Status" FontSize="30" FontWeight="SemiBold"/>
+                    <TextBlock Text="Tracking and cursor control at a glance" Foreground="#AEB6C3" Margin="0,5,0,14"/>
+                    <UniformGrid Columns="3" Margin="0,4,0,0">
+                        <Border Background="#222832" CornerRadius="8" Padding="16" Margin="0,0,8,0">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <icons:PackIconLucide Kind="Link" Style="{StaticResource NavIcon}" Foreground="#E8B94F"/>
+                                    <TextBlock Text="BEAM SDK" Foreground="#AEB6C3" FontSize="11" FontWeight="SemiBold"/>
+                                </StackPanel>
+                                <TextBlock x:Name="SdkStateText" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#222832" CornerRadius="8" Padding="16" Margin="4,0">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <icons:PackIconLucide Kind="Eye" Style="{StaticResource NavIcon}" Foreground="#E8B94F"/>
+                                    <TextBlock Text="GAZE" Foreground="#AEB6C3" FontSize="11" FontWeight="SemiBold"/>
+                                </StackPanel>
+                                <TextBlock x:Name="GazeStateText" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#222832" CornerRadius="8" Padding="16" Margin="8,0,0,0">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <icons:PackIconLucide Kind="MousePointer2" Style="{StaticResource NavIcon}" Foreground="#E8B94F"/>
+                                    <TextBlock Text="CURSOR" Foreground="#AEB6C3" FontSize="11" FontWeight="SemiBold"/>
+                                </StackPanel>
+                                <TextBlock x:Name="CursorStateText" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </UniformGrid>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Live gaze" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock Text="Relative position within the virtual desktop bounds" Foreground="#AEB6C3" Margin="0,5,0,10"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+                                <Border Background="#191E27" CornerRadius="6" Height="180" Margin="0,0,16,0" ClipToBounds="True">
+                                    <Grid>
+                                        <Canvas x:Name="GazeMap" ClipToBounds="True" IsHitTestVisible="False">
+                                            <Rectangle x:Name="GazeMapFrame" Stroke="#667384" StrokeThickness="1" RadiusX="4" RadiusY="4" Visibility="Collapsed"/>
+                                            <Ellipse x:Name="RawMarker" Width="8" Height="8" Fill="#73D8E9" Visibility="Collapsed"/>
+                                            <Ellipse x:Name="CorrectedMarker" Width="16" Height="16" Stroke="#E8B94F" StrokeThickness="2" Visibility="Collapsed"/>
+                                        </Canvas>
+                                        <TextBlock x:Name="GazeMapPlaceholder" Text="Waiting for fresh gaze" Foreground="#AEB6C3"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                    </Grid>
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="8" Height="8" Fill="#73D8E9" Margin="0,0,8,0"/>
+                                        <TextBlock Text="SDK gaze" Foreground="#AEB6C3"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="RawGazeText" FontSize="17" FontWeight="SemiBold" Margin="16,3,0,12"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="10" Height="10" Stroke="#E8B94F" StrokeThickness="2" Margin="0,0,6,0"/>
+                                        <TextBlock Text="Corrected gaze" Foreground="#AEB6C3"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="CorrectedGazeText" FontSize="17" FontWeight="SemiBold" Margin="16,3,0,12"/>
+                                    <TextBlock x:Name="ConfidenceText" Foreground="#AEB6C3" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Text="Markers outside the virtual desktop are not drawn. This is not a measure of accuracy."
+                                       Foreground="#AEB6C3" TextWrapping="Wrap" FontSize="12" Margin="0,8,0,0"/>
+                            <TextBlock x:Name="GazeText" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <UniformGrid Columns="2">
+                        <Border Style="{StaticResource Card}" Margin="0,10,6,0">
+                            <StackPanel>
+                                <TextBlock Text="Connection and messages" FontSize="17" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="TrackingText" Foreground="#F3F4F7" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                                <Button x:Name="ReconnectButton" Style="{StaticResource SecondaryAction}"
+                                        AutomationProperties.Name="Connect to Beam" HorizontalAlignment="Left" Margin="0,16,0,0" Click="Reconnect">
+                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="RefreshCw" Style="{StaticResource NavIcon}"/><TextBlock Text="Connect to Beam"/></StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}" Margin="6,10,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Cursor control" FontSize="17" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="InstructionsText" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,8,0,12"/>
+                                <RadioButton x:Name="ContinuousMode" Content="Continuous movement" GroupName="MovementMode"
+                                             Style="{StaticResource DarkRadio}" Margin="0,3" Checked="MovementModeChanged"/>
+                                <RadioButton x:Name="HoldMode" Content="Move only while F9 is held" GroupName="MovementMode"
+                                             Style="{StaticResource DarkRadio}" Margin="0,3" Checked="MovementModeChanged"/>
+                                <Button x:Name="ToggleButton" Style="{StaticResource Action}" HorizontalAlignment="Left"
+                                        Margin="0,16,0,0" Click="ToggleCursor"/>
+                            </StackPanel>
+                        </Border>
+                    </UniformGrid>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Active settings" FontSize="17" FontWeight="SemiBold"/>
+                            <UniformGrid Columns="2" Margin="0,10,0,0">
+                                <StackPanel Margin="0,0,12,12">
+                                    <TextBlock Text="GAZE CORRECTION" FontSize="11" Foreground="#AEB6C3"/>
+                                    <TextBlock x:Name="CorrectionStateText" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,0,12">
+                                    <TextBlock Text="CURSOR FILTER" FontSize="11" Foreground="#AEB6C3"/>
+                                    <TextBlock x:Name="FilterStateText" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="VELOCITY DEAD-ZONE" FontSize="11" Foreground="#AEB6C3"/>
+                                    <TextBlock x:Name="DeadZoneStateText" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="TRACKING RECOVERY" FontSize="11" Foreground="#AEB6C3"/>
+                                    <TextBlock x:Name="RecoveryStateText" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </UniformGrid>
+                            <Expander Header="Detailed active settings" Foreground="#F3CB70" Margin="0,14,0,0">
+                                <TextBlock x:Name="SettingsText" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+            <ScrollViewer x:Name="CorrectionPage" Grid.Row="1" Visibility="Collapsed"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel MaxWidth="1000" HorizontalAlignment="Stretch" Margin="12,10,12,24">
+                    <TextBlock Text="Gaze Correction" FontSize="30" FontWeight="SemiBold"/>
+                    <TextBlock Text="Calibrate gaze or adjust the manual correction curves."
+                               Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,5,0,14"/>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Correction mode" FontSize="17" FontWeight="SemiBold"/>
+                            <RadioButton x:Name="CalibratedCorrection" Content="Calibrate correction" GroupName="CorrectionMode"
+                                         Style="{StaticResource DarkRadio}" Margin="0,12,0,3" Checked="CorrectionModeChanged"/>
+                            <RadioButton x:Name="ManualCorrection" Content="Manual curves" GroupName="CorrectionMode"
+                                         Style="{StaticResource DarkRadio}" Margin="0,3" Checked="CorrectionModeChanged"/>
+                            <TextBlock Text="Mode and curve changes take effect after Apply. Calibration is saved immediately."
+                                       Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Correction actions" FontSize="17" FontWeight="SemiBold"/>
+                            <WrapPanel Margin="0,12,0,0">
+                                <Button x:Name="LoadCorrectionButton" Style="{StaticResource SecondaryAction}" Margin="0,0,10,8"
+                                        AutomationProperties.Name="Load correction" Click="LoadCorrection">
+                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="FolderOpen" Style="{StaticResource NavIcon}"/><TextBlock Text="Load..."/></StackPanel>
+                                </Button>
+                                <Button x:Name="SaveCorrectionButton" Style="{StaticResource SecondaryAction}" Margin="0,0,10,8"
+                                        AutomationProperties.Name="Save correction" Click="SaveCorrection">
+                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Save" Style="{StaticResource NavIcon}"/><TextBlock Text="Save..."/></StackPanel>
+                                </Button>
+                                <Button x:Name="ClearCorrectionButton" Style="{StaticResource SecondaryAction}" Margin="0,0,10,8"
+                                        AutomationProperties.Name="Clear correction" Click="ClearCorrection">
+                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="RotateCcw" Style="{StaticResource NavIcon}"/><TextBlock Text="Clear"/></StackPanel>
+                                </Button>
+                                <Button x:Name="ApplyCorrectionButton" Style="{StaticResource Action}" Margin="0,0,10,8"
+                                        AutomationProperties.Name="Apply correction" Click="ApplyCorrection">
+                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Check" Style="{StaticResource NavIcon}"/><TextBlock Text="Apply"/></StackPanel>
+                                </Button>
+                                <Button x:Name="CorrectionOverlayButton" Style="{StaticResource SecondaryAction}" Margin="0,0,10,8"
+                                        AutomationProperties.Name="Overlay test" Click="TestCorrection">
+                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Eye" Style="{StaticResource NavIcon}"/><TextBlock Text="Overlay test"/></StackPanel>
+                                </Button>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="CalibratedCorrectionCard" Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Calibration" FontSize="17" FontWeight="SemiBold"/>
+                            <Button x:Name="StartCalibrationButton" Style="{StaticResource Action}" HorizontalAlignment="Left"
+                                    AutomationProperties.Name="Start calibration" Margin="0,12,0,12" Click="StartCalibration">
+                                <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Crosshair" Style="{StaticResource NavIcon}"/><TextBlock Text="Start calibration"/></StackPanel>
+                            </Button>
+                            <TextBlock x:Name="StrengthXLabel" Margin="0,4,0,0"/>
+                            <Slider x:Name="StrengthXSlider" AutomationProperties.Name="Gaze offset X strength"
+                                    Style="{StaticResource DarkSlider}" Width="400" MaxWidth="400" HorizontalAlignment="Left"
+                                    ValueChanged="CorrectionValueChanged"/>
+                            <TextBlock x:Name="StrengthYLabel" Margin="0,8,0,0"/>
+                            <Slider x:Name="StrengthYSlider" AutomationProperties.Name="Gaze offset Y strength"
+                                    Style="{StaticResource DarkSlider}" Width="400" MaxWidth="400" HorizontalAlignment="Left"
+                                    ValueChanged="CorrectionValueChanged"/>
+                            <ui:WpfGazeCorrectionView x:Name="CalibratedPreviewHost" AutomationProperties.Name="Calibration preview"
+                                                      Height="380" MaxWidth="640" HorizontalAlignment="Stretch" Margin="0,16,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="ManualCorrectionCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock Text="Manual gain curves" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock Text="Drag the orange edge handles to change gain. The centre remains fixed; expo moves the effect toward the edges."
+                                       Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,10,0,12"/>
+                            <WrapPanel>
+                                <StackPanel Width="420" Margin="0,0,16,12">
+                                    <ui:WpfGazeCorrectionView x:Name="ManualXPreviewHost" Manual="True" Axis="X" AutomationProperties.Name="X gain curve" Height="280"/>
+                                    <TextBlock x:Name="ExpoXLabel" Margin="0,12,0,0" TextWrapping="Wrap"/>
+                                    <Slider x:Name="ExpoXSlider" AutomationProperties.Name="X gain expo"
+                                            Style="{StaticResource DarkSlider}" ValueChanged="CorrectionValueChanged"/>
+                                </StackPanel>
+                                <StackPanel Width="420" Margin="0,0,0,12">
+                                    <ui:WpfGazeCorrectionView x:Name="ManualYPreviewHost" Manual="True" Axis="Y" AutomationProperties.Name="Y gain curve" Height="280"/>
+                                    <TextBlock x:Name="ExpoYLabel" Margin="0,12,0,0" TextWrapping="Wrap"/>
+                                    <Slider x:Name="ExpoYSlider" AutomationProperties.Name="Y gain expo"
+                                            Style="{StaticResource DarkSlider}" ValueChanged="CorrectionValueChanged"/>
+                                </StackPanel>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+            <ScrollViewer x:Name="RecorderPage" Grid.Row="1" Visibility="Collapsed"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel MaxWidth="900" HorizontalAlignment="Stretch" Margin="12,10,12,24">
+                    <TextBlock Text="Gaze Recorder" FontSize="30" FontWeight="SemiBold"/>
+                    <TextBlock Text="Record raw Beam gaze and head-pose samples as JSON Lines. No video is captured."
+                               Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,5,0,14"/>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Recording folder" FontSize="17" FontWeight="SemiBold"/>
+                            <DockPanel Margin="0,12,0,0">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryAction}"
+                                        AutomationProperties.Name="Browse..." Margin="12,0,0,0" Click="BrowseRecordingFolder">
+                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="FolderOpen" Style="{StaticResource NavIcon}"/><TextBlock Text="Browse..."/></StackPanel>
+                                </Button>
+                                <TextBox x:Name="RecordingFolder" AutomationProperties.Name="Recording folder"
+                                         Background="#191E27" Foreground="#F3F4F7" BorderBrush="#667384"
+                                         CaretBrush="#F3F4F7" SelectionBrush="#B58A2E"
+                                         Padding="8" VerticalContentAlignment="Center" TextChanged="RecordingFolderChanged"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Recording options" FontSize="17" FontWeight="SemiBold"/>
+                            <CheckBox x:Name="IncludeGame" Content="Include game snapshots and clicks (required for replay)"
+                                      Style="{StaticResource DarkCheckBox}" Margin="0,12,0,0"
+                                      Checked="IncludeGameChanged" Unchecked="IncludeGameChanged"/>
+                            <TextBlock Text="Passive drift comparison (selection is recorded; no cursor control)"
+                                       Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,18,0,8"/>
+                            <ComboBox x:Name="DriftVariant" AutomationProperties.Name="Passive drift comparison"
+                                      DisplayMemberPath="Label" SelectedValuePath="Variant"
+                                      TextSearch.TextPath="Label"
+                                      Style="{StaticResource DarkCombo}" HorizontalAlignment="Left" MinWidth="250"
+                                      SelectionChanged="DriftVariantChanged">
+                                <ComboBox.ItemContainerStyle>
+                                    <Style TargetType="ComboBoxItem" BasedOn="{StaticResource DarkComboItem}">
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
+                                    </Style>
+                                </ComboBox.ItemContainerStyle>
+                            </ComboBox>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Recording" FontSize="17" FontWeight="SemiBold"/>
+                            <WrapPanel Margin="0,12,0,0">
+                                <Button x:Name="StartRecordingButton" AutomationProperties.Name="Start recording"
+                                        Style="{StaticResource Action}" Click="StartRecording">
+                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="CircleDot" Style="{StaticResource NavIcon}"/><TextBlock Text="Start recording"/></StackPanel>
+                                </Button>
+                                <Button x:Name="StopRecordingButton" AutomationProperties.Name="Stop recording"
+                                        Style="{StaticResource SecondaryAction}" Click="StopRecording">
+                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Square" Style="{StaticResource NavIcon}"/><TextBlock Text="Stop recording"/></StackPanel>
+                                </Button>
+                            </WrapPanel>
+                            <TextBlock x:Name="RecordingText" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+            <ScrollViewer x:Name="GamePage" Grid.Row="1" Visibility="Collapsed"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel MaxWidth="1000" HorizontalAlignment="Stretch" Margin="12,10,12,24">
+                    <TextBlock Text="Game Bridge" FontSize="30" FontWeight="SemiBold"/>
+                    <TextBlock Text="Receive game targets and control gaze selection."
+                               Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,5,0,14"/>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Game profile" FontSize="17" FontWeight="SemiBold"/>
+                            <Grid Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <ComboBox x:Name="GameProfile" Style="{StaticResource DarkCombo}" SelectedIndex="0"
+                                          AutomationProperties.Name="Game profile" Margin="0,0,12,0">
+                                    <ComboBoxItem Content="Slay the Spire 2"/>
+                                </ComboBox>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Button x:Name="AddGameProfileButton" Style="{StaticResource SecondaryAction}"
+                                            AutomationProperties.Name="Add game profile (preview)"
+                                            ToolTip="Preview only: adding profiles is not implemented." Click="PreviewProfileAction">
+                                        <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Plus" Style="{StaticResource NavIcon}"/><TextBlock Text="Add"/></StackPanel>
+                                    </Button>
+                                    <Button x:Name="DeleteGameProfileButton" Style="{StaticResource SecondaryAction}" Margin="0"
+                                            AutomationProperties.Name="Delete game profile (preview)"
+                                            ToolTip="Preview only: deleting profiles is not implemented." Click="PreviewProfileAction">
+                                        <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Trash2" Style="{StaticResource NavIcon}"/><TextBlock Text="Delete"/></StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock x:Name="GameProfileMessage" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,10,0,0"
+                                       Text="Slay the Spire 2 is the only supported game. Profile management is a preview."/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Selection overlay profile" FontSize="17" FontWeight="SemiBold"/>
+                            <ComboBox x:Name="ActiveOverlayProfile" Style="{StaticResource DarkCombo}" Margin="0,12,0,0"
+                                      AutomationProperties.Name="Active overlay profile" SelectionChanged="ActiveOverlayProfileChanged"/>
+                            <TextBlock x:Name="ActiveOverlayMessage" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,10,0,0"
+                                       Text="Selection is saved immediately. Edit profiles in Visual Settings."/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Connection" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="BridgeConnection" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                            <TextBlock x:Name="BridgeSnapshot" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <TextBlock x:Name="BridgeClick" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <TextBlock x:Name="BridgeError" Foreground="#FFB1A8" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <WrapPanel Margin="0,16,0,0">
+                                <Button x:Name="BridgeListenerButton" Style="{StaticResource Action}" Click="ToggleBridge"
+                                        AutomationProperties.Name="{Binding Text, ElementName=BridgeListenerLabel}">
+                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Link2" Style="{StaticResource NavIcon}"/><TextBlock x:Name="BridgeListenerLabel"/></StackPanel>
+                                </Button>
+                                <Button x:Name="BridgeOverlayButton" Style="{StaticResource SecondaryAction}" Click="ToggleBridgeOverlay"
+                                        AutomationProperties.Name="{Binding Text, ElementName=BridgeOverlayLabel}">
+                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Eye" Style="{StaticResource NavIcon}"/><TextBlock x:Name="BridgeOverlayLabel"/></StackPanel>
+                                </Button>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Gaze selection" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="BridgeSelection" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                            <TextBlock Text="Target clicks are optional and are disabled during passive recording."
+                                       Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <WrapPanel Margin="0,16,0,0">
+                                <Button x:Name="BridgeSelectionButton" Style="{StaticResource SecondaryAction}" Click="ToggleBridgeSelection"
+                                        AutomationProperties.Name="{Binding Text, ElementName=BridgeSelectionLabel}">
+                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Crosshair" Style="{StaticResource NavIcon}"/><TextBlock x:Name="BridgeSelectionLabel"/></StackPanel>
+                                </Button>
+                                <Button x:Name="BridgeClickButton" Style="{StaticResource SecondaryAction}" Click="ToggleBridgeClicks"
+                                        AutomationProperties.Name="{Binding Text, ElementName=BridgeClickLabel}">
+                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="MousePointer2" Style="{StaticResource NavIcon}"/><TextBlock x:Name="BridgeClickLabel"/></StackPanel>
+                                </Button>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Element diagnostics" FontSize="17" FontWeight="SemiBold"/>
+                            <Button x:Name="DiagnosticsButton" Style="{StaticResource SecondaryAction}" HorizontalAlignment="Left"
+                                    Margin="0,12,0,0" Click="ToggleDiagnostics"
+                                    AutomationProperties.Name="{Binding Text, ElementName=DiagnosticsLabel}">
+                                <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="List" Style="{StaticResource NavIcon}"/><TextBlock x:Name="DiagnosticsLabel"/></StackPanel>
+                            </Button>
+                            <ListView x:Name="DiagnosticList" Visibility="Collapsed" Height="320" Margin="0,12,0,0"
+                                      AutomationProperties.Name="Game elements" Background="#191E27" Foreground="#F3F4F7"
+                                      BorderBrush="#38414E" BorderThickness="1"
+                                      ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                                <ListView.Template>
+                                    <ControlTemplate TargetType="ListView">
+                                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6">
+                                            <ScrollViewer Focusable="False" Padding="{TemplateBinding Padding}"
+                                                          Style="{DynamicResource {x:Static GridView.GridViewScrollViewerStyleKey}}">
+                                                <ItemsPresenter/>
+                                            </ScrollViewer>
+                                        </Border>
+                                    </ControlTemplate>
+                                </ListView.Template>
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="Foreground" Value="#F3F4F7"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListViewItem">
+                                                    <Grid>
+                                                        <Border x:Name="Row" Background="Transparent" BorderBrush="#303846" BorderThickness="0,0,0,1">
+                                                            <GridViewRowPresenter Content="{TemplateBinding Content}"
+                                                                                  Columns="{Binding View.Columns, RelativeSource={RelativeSource AncestorType=ListView}}"
+                                                                                  Margin="6,8,0,8"/>
+                                                        </Border>
+                                                        <Border x:Name="FocusOutline" BorderBrush="#E8B94F" BorderThickness="1"
+                                                                Opacity="0" IsHitTestVisible="False"/>
+                                                    </Grid>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Row" Property="Background" Value="#27303C"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="Row" Property="Background" Value="#393527"/>
+                                                            <Setter Property="Foreground" Value="#F6D991"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                                            <Setter TargetName="FocusOutline" Property="Opacity" Value="1"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListView.ItemContainerStyle>
+                                <ListView.View>
+                                    <GridView>
+                                        <GridView.ColumnHeaderContainerStyle>
+                                            <Style TargetType="GridViewColumnHeader">
+                                                <Setter Property="Background" Value="#27303C"/>
+                                                <Setter Property="Foreground" Value="#C6CCD6"/>
+                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                <Setter Property="Padding" Value="6,10"/>
+                                                <Setter Property="HorizontalContentAlignment" Value="Left"/>
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="GridViewColumnHeader">
+                                                            <Grid Background="{TemplateBinding Background}">
+                                                                <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                                                  VerticalAlignment="Center"/>
+                                                                <Thumb x:Name="PART_HeaderGripper" Width="6" HorizontalAlignment="Right"
+                                                                       Background="Transparent" Cursor="SizeWE">
+                                                                    <Thumb.Template>
+                                                                        <ControlTemplate TargetType="Thumb">
+                                                                            <Border Background="{TemplateBinding Background}"/>
+                                                                        </ControlTemplate>
+                                                                    </Thumb.Template>
+                                                                </Thumb>
+                                                            </Grid>
+                                                        </ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Style>
+                                        </GridView.ColumnHeaderContainerStyle>
+                                        <GridViewColumn Header="ID" Width="180" DisplayMemberBinding="{Binding Id}"/>
+                                        <GridViewColumn Header="Type" Width="140" DisplayMemberBinding="{Binding Class}"/>
+                                        <GridViewColumn Header="Screen rectangle (x, y, w, h)" Width="220" DisplayMemberBinding="{Binding Rectangle}"/>
+                                        <GridViewColumn Header="Z" Width="45" DisplayMemberBinding="{Binding Z}"/>
+                                        <GridViewColumn Header="Enabled" Width="70" DisplayMemberBinding="{Binding Enabled}"/>
+                                        <GridViewColumn Header="Hovered" Width="70" DisplayMemberBinding="{Binding Hovered}"/>
+                                        <GridViewColumn Header="Flags" Width="200" DisplayMemberBinding="{Binding Flags}"/>
+                                    </GridView>
+                                </ListView.View>
+                            </ListView>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</Window>

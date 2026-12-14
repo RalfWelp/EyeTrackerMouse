@@ -1,0 +1,162 @@
+<UserControl x:Class="EyeTrackerMouse.SettingsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:icons="http://metro.mahapps.com/winfx/xaml/iconpacks">
+    <UserControl.Resources>
+        <Style x:Key="SettingField" TargetType="StackPanel">
+            <Setter Property="Width" Value="190"/>
+            <Setter Property="Margin" Value="0,8,16,4"/>
+        </Style>
+        <Style x:Key="SettingLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#C6CCD6"/>
+            <Setter Property="Margin" Value="0,0,0,5"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="SettingInput" TargetType="TextBox">
+            <Setter Property="Background" Value="#191E27"/>
+            <Setter Property="Foreground" Value="#F3F4F7"/>
+            <Setter Property="BorderBrush" Value="#667384"/>
+            <Setter Property="CaretBrush" Value="#F3F4F7"/>
+            <Setter Property="SelectionBrush" Value="#B58A2E"/>
+            <Setter Property="Padding" Value="9,7"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Style.Triggers>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="BorderBrush" Value="#E8B94F"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.45"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel MaxWidth="1000" HorizontalAlignment="Stretch" Margin="12,10,12,24">
+            <TextBlock Text="General Settings" FontSize="30" FontWeight="SemiBold"/>
+            <TextBlock Text="Configure each feature. Changes take effect only after Apply."
+                       Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,5,0,14"/>
+            <Border Style="{DynamicResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Full configuration" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock Text="Configuration files include visual profiles. Save individual visual profiles in Visual Settings."
+                               Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                    <WrapPanel Margin="0,12,0,0">
+                        <Button x:Name="LoadButton" Style="{DynamicResource SecondaryAction}" Margin="0,0,10,8"
+                                AutomationProperties.Name="Load configuration" Click="LoadProfile">
+                            <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="FolderOpen" Style="{DynamicResource NavIcon}"/><TextBlock Text="Load..."/></StackPanel>
+                        </Button>
+                        <Button x:Name="SaveButton" Style="{DynamicResource SecondaryAction}" Margin="0,0,10,8"
+                                AutomationProperties.Name="Save configuration" Click="SaveProfile">
+                            <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Save" Style="{DynamicResource NavIcon}"/><TextBlock Text="Save as..."/></StackPanel>
+                        </Button>
+                        <Button x:Name="ApplyButton" Style="{DynamicResource Action}" Margin="0,0,10,8"
+                                AutomationProperties.Name="Apply settings" Click="ApplySettings">
+                            <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Check" Style="{DynamicResource NavIcon}"/><TextBlock Text="Apply"/></StackPanel>
+                        </Button>
+                    </WrapPanel>
+                    <TextBlock x:Name="SettingsMessage" Foreground="#AEB6C3" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+            <Border Style="{DynamicResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Cursor and keyboard" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock Text="F9 is reserved for hold-to-move. The click key must differ from the pause key."
+                               Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                    <WrapPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Pause / enable key" Style="{StaticResource SettingLabel}"/>
+                            <ComboBox x:Name="PauseKey" AutomationProperties.Name="Pause / enable key" Style="{DynamicResource DarkCombo}"/>
+                        </StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Shortcut modifiers" Style="{StaticResource SettingLabel}"/>
+                            <WrapPanel Margin="0,8,0,0">
+                                <CheckBox x:Name="ModifierControl" Content="Ctrl" Style="{DynamicResource DarkCheckBox}" Margin="0,0,10,0"/>
+                                <CheckBox x:Name="ModifierAlt" Content="Alt" Style="{DynamicResource DarkCheckBox}" Margin="0,0,10,0"/>
+                                <CheckBox x:Name="ModifierShift" Content="Shift" Style="{DynamicResource DarkCheckBox}"/>
+                            </WrapPanel>
+                        </StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Default movement mode" Style="{StaticResource SettingLabel}"/>
+                            <ComboBox x:Name="DefaultMode" AutomationProperties.Name="Default movement mode" Style="{DynamicResource DarkCombo}"/>
+                        </StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Left-click / drag key" Style="{StaticResource SettingLabel}"/>
+                            <ComboBox x:Name="ClickKey" AutomationProperties.Name="Left-click / drag key" Style="{DynamicResource DarkCombo}"/>
+                        </StackPanel>
+                    </WrapPanel>
+                    <CheckBox x:Name="KeyboardClick" Content="Enable keyboard left-click / drag" Style="{DynamicResource DarkCheckBox}" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Style="{DynamicResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Tracking recovery" FontSize="17" FontWeight="SemiBold"/>
+                    <WrapPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Tracking timeout (100–5000 ms)" Style="{StaticResource SettingLabel}"/>
+                            <TextBox x:Name="TrackingTimeout" AutomationProperties.Name="Tracking timeout in milliseconds" Style="{StaticResource SettingInput}"/>
+                        </StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Resume window (1000–30000 ms)" Style="{StaticResource SettingLabel}"/>
+                            <TextBox x:Name="ResumeWindow" AutomationProperties.Name="Resume window in milliseconds" Style="{StaticResource SettingInput}"/>
+                        </StackPanel>
+                    </WrapPanel>
+                    <CheckBox x:Name="AutoResume" Content="Resume after brief tracking loss" Style="{DynamicResource DarkCheckBox}" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Style="{DynamicResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Gaze filtering" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock Text="Noise values: 0.01–100.00." Foreground="#AEB6C3" Margin="0,6,0,0"/>
+                    <WrapPanel Margin="0,12,0,0">
+                        <CheckBox x:Name="UseKalman" Content="Kalman filter" Style="{DynamicResource DarkCheckBox}" Margin="0,0,20,8"
+                                  Checked="FilterChanged" Unchecked="FilterChanged"/>
+                        <CheckBox x:Name="UseAdaptive" Content="Adapt noise to tracking confidence" Style="{DynamicResource DarkCheckBox}" Margin="0,0,20,8"
+                                  Checked="FilterChanged" Unchecked="FilterChanged"/>
+                    </WrapPanel>
+                    <WrapPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Smoothing without Kalman (0.01–1)" Style="{StaticResource SettingLabel}"/>
+                            <TextBox x:Name="Smoothing" AutomationProperties.Name="Smoothing without Kalman" Style="{StaticResource SettingInput}"/>
+                        </StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Process noise" Style="{StaticResource SettingLabel}"/>
+                            <TextBox x:Name="KalmanProcess" AutomationProperties.Name="Kalman process noise" Style="{StaticResource SettingInput}"/>
+                        </StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Measurement noise" Style="{StaticResource SettingLabel}"/>
+                            <TextBox x:Name="KalmanMeasurement" AutomationProperties.Name="Kalman measurement noise" Style="{StaticResource SettingInput}"/>
+                        </StackPanel>
+                    </WrapPanel>
+                    <TextBlock Text="Adaptive noise by confidence" FontWeight="SemiBold" Margin="0,14,0,0"/>
+                    <WrapPanel>
+                        <StackPanel Style="{StaticResource SettingField}"><TextBlock Text="Process · low" Style="{StaticResource SettingLabel}"/><TextBox x:Name="ProcessLow" AutomationProperties.Name="Adaptive process noise low confidence" Style="{StaticResource SettingInput}"/></StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}"><TextBlock Text="Process · medium" Style="{StaticResource SettingLabel}"/><TextBox x:Name="ProcessMedium" AutomationProperties.Name="Adaptive process noise medium confidence" Style="{StaticResource SettingInput}"/></StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}"><TextBlock Text="Process · high" Style="{StaticResource SettingLabel}"/><TextBox x:Name="ProcessHigh" AutomationProperties.Name="Adaptive process noise high confidence" Style="{StaticResource SettingInput}"/></StackPanel>
+                    </WrapPanel>
+                    <WrapPanel>
+                        <StackPanel Style="{StaticResource SettingField}"><TextBlock Text="Measurement · low" Style="{StaticResource SettingLabel}"/><TextBox x:Name="MeasurementLow" AutomationProperties.Name="Adaptive measurement noise low confidence" Style="{StaticResource SettingInput}"/></StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}"><TextBlock Text="Measurement · medium" Style="{StaticResource SettingLabel}"/><TextBox x:Name="MeasurementMedium" AutomationProperties.Name="Adaptive measurement noise medium confidence" Style="{StaticResource SettingInput}"/></StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}"><TextBlock Text="Measurement · high" Style="{StaticResource SettingLabel}"/><TextBox x:Name="MeasurementHigh" AutomationProperties.Name="Adaptive measurement noise high confidence" Style="{StaticResource SettingInput}"/></StackPanel>
+                    </WrapPanel>
+                    <CheckBox x:Name="UseDeadZone" Content="Velocity dead-zone" Style="{DynamicResource DarkCheckBox}" Margin="0,14,0,0"
+                              Checked="FilterChanged" Unchecked="FilterChanged"/>
+                    <WrapPanel>
+                        <StackPanel Style="{StaticResource SettingField}"><TextBlock Text="Threshold (0.01–10 pixels/ms)" Style="{StaticResource SettingLabel}"/><TextBox x:Name="DeadZoneThreshold" AutomationProperties.Name="Dead-zone threshold in pixels per millisecond" Style="{StaticResource SettingInput}"/></StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}"><TextBlock Text="Freeze strength (0–1)" Style="{StaticResource SettingLabel}"/><TextBox x:Name="DeadZoneFreeze" AutomationProperties.Name="Dead-zone freeze strength" Style="{StaticResource SettingInput}"/></StackPanel>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+            <Border Style="{DynamicResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Appearance" FontSize="17" FontWeight="SemiBold"/>
+                    <StackPanel Style="{StaticResource SettingField}">
+                        <TextBlock Text="Theme for legacy windows" Style="{StaticResource SettingLabel}"/>
+                        <ComboBox x:Name="Theme" AutomationProperties.Name="Theme for legacy windows" Style="{DynamicResource DarkCombo}"/>
+                    </StackPanel>
+                    <TextBlock Text="The WPF preview currently uses its dark theme."
+                               Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -30,6 +30,7 @@ internal sealed class MainForm : Form
     private readonly Label optionsStatus = new() { AutoSize = true, MaximumSize = new Size(1100, 0) };
     private readonly RadioButton calibratedMode = new() { Text = "Calibrate correction", AutoSize = true };
     private readonly RadioButton manualMode = new() { Text = "Manual curves", AutoSize = true };
+    private readonly TabControl tabs = new() { Dock = DockStyle.Fill };
     private readonly TrackBar strengthX = new() { Minimum = 0, Maximum = 100, Value = 100, TickFrequency = 10, Width = 260 };
     private readonly TrackBar strengthY = new() { Minimum = 0, Maximum = 100, Value = 100, TickFrequency = 10, Width = 260 };
     private readonly TrackBar expoX = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, Width = 240 };
@@ -48,7 +49,9 @@ internal sealed class MainForm : Form
     private readonly CursorController cursor = new();
     private readonly TrackingRecovery recovery = new();
     private readonly KeyboardClick keyboardClick;
+    private readonly Icon applicationIcon;
     private AppSettings settings = AppSettings.CreateDefault();
+    private readonly string startupSettingsPath = SettingsStore.StartupPath;
     private BeamTrackingClient? tracking;
     private BeamTrackingClient? recordingSource;
     private GameBridge? recordingGameBridge;
@@ -74,15 +77,20 @@ internal sealed class MainForm : Form
     private bool hadFreshSample;
     private double lastTimestamp = Constants.NullDataTimestamp;
     private long lastNewSampleAt;
+    private StatusGazeSample? statusGaze;
 
     public MainForm()
     {
+        using (Stream stream = typeof(MainForm).Assembly.GetManifestResourceStream("EyeTrackerMouse.Heimdall.ico")
+            ?? throw new InvalidOperationException("The Project Heimdall application icon is missing."))
+        using (var icon = new Icon(stream))
+            applicationIcon = (Icon)icon.Clone();
+        Icon = applicationIcon;
         keyboardClick = new KeyboardClick(CanClick, OnKeyboardClickError);
         Text = Program.ProductName;
         ClientSize = new Size(1600, 1000);
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(700, 400);
-        var tabs = new TabControl { Dock = DockStyle.Fill };
         var statusTab = new TabPage("Status");
         var correctionTab = new TabPage("Gaze Correction");
         var recorderTab = new TabPage("Gaze Recorder");
@@ -118,6 +126,7 @@ internal sealed class MainForm : Form
         {
             settingsOpen = tabs.SelectedTab != statusTab;
             if (settingsOpen) Pause("Cursor control paused while configuring.");
+            PageChanged?.Invoke(this, EventArgs.Empty);
         };
 
         toggle.Click += (_, _) => ToggleControl();
@@ -132,7 +141,7 @@ internal sealed class MainForm : Form
         {
             try
             {
-                if (File.Exists(SettingsStore.StartupPath)) settings = SettingsStore.Load(SettingsStore.StartupPath);
+                if (File.Exists(startupSettingsPath)) settings = SettingsStore.Load(startupSettingsPath);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or ArgumentException or NotSupportedException)
             {
@@ -178,7 +187,128 @@ internal sealed class MainForm : Form
             timer.Start();
         };
         UpdateSettingsUi();
+        foreach (Control control in new Control[] { instructions, status, gazeStatus, optionsStatus, toggle, reconnect })
+        {
+            control.TextChanged += (_, _) => StatusChanged?.Invoke(this, EventArgs.Empty);
+            control.EnabledChanged += (_, _) => StatusChanged?.Invoke(this, EventArgs.Empty);
+        }
+        continuous.CheckedChanged += (_, _) => StatusChanged?.Invoke(this, EventArgs.Empty);
+        hold.CheckedChanged += (_, _) => StatusChanged?.Invoke(this, EventArgs.Empty);
+        foreach (Control control in new Control[] { recordingDirectory, recordGame, driftOptions, startRecording, stopRecording, recordingStatus })
+        {
+            control.TextChanged += (_, _) => RecorderChanged?.Invoke(this, EventArgs.Empty);
+            control.EnabledChanged += (_, _) => RecorderChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        recordGame.CheckedChanged += (_, _) => RecorderChanged?.Invoke(this, EventArgs.Empty);
+        foreach (RadioButton option in driftOptions.Controls.OfType<RadioButton>())
+            option.CheckedChanged += (_, _) =>
+            {
+                if (option.Checked) RecorderChanged?.Invoke(this, EventArgs.Empty);
+            };
     }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing) applicationIcon?.Dispose();
+    }
+
+    internal event EventHandler? PageChanged;
+    internal event EventHandler? StatusChanged;
+    internal event EventHandler? RecorderChanged;
+    internal event EventHandler? CorrectionChanged;
+    internal event EventHandler? SettingsChanged;
+    internal GameBridgeView BridgeView => gameBridgeView;
+    internal AppSettings CurrentSettings => settings;
+    internal string? ApplySettingsFromUi(AppSettings candidate)
+    {
+        string? error = ApplySettings(candidate);
+        if (error == null) embeddedSettings?.SetValues(candidate);
+        return error;
+    }
+    internal int SelectedPageIndex => tabs.SelectedIndex;
+    internal void SelectPage(int index) => tabs.SelectedIndex = index;
+    internal string StatusInstructions => instructions.Text;
+    internal string TrackingStatus => status.Text;
+    internal string GazeStatus => gazeStatus.Text;
+    internal string ActiveSettings => optionsStatus.Text;
+    internal bool SdkConnected => tracking != null && !trackingFaulted;
+    internal bool SdkFaulted => trackingFaulted;
+    internal bool CursorEnabled => enabled;
+    internal bool WaitingForResume => recovery.Waiting;
+    internal bool CalibrationAvailable => calibration != null;
+    internal StatusGazeSample? CurrentGaze =>
+        SdkConnected && hadFreshSample && Environment.TickCount64 - lastNewSampleAt <= settings.TrackingTimeoutMs ? statusGaze : null;
+    internal string ToggleText => toggle.Text;
+    internal bool ToggleAvailable => toggle.Enabled;
+    internal bool ReconnectAvailable => reconnect.Enabled;
+    internal bool HoldMode => hold.Checked;
+    internal void SetHoldMode(bool value) => (value ? hold : continuous).Checked = true;
+    internal void ToggleFromStatus() => ToggleControl();
+    internal void ReconnectFromStatus() => Connect();
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal IWin32Window? RecorderDialogOwner { get; set; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal string RecordingDirectory { get => recordingDirectory.Text; set => recordingDirectory.Text = value; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal bool IncludeGame { get => recordGame.Checked; set => recordGame.Checked = value; }
+    internal bool IncludeGameAvailable => recordGame.Enabled;
+    internal bool DriftOptionsAvailable => driftOptions.Enabled;
+    internal bool StartRecordingAvailable => startRecording.Enabled;
+    internal bool StopRecordingAvailable => stopRecording.Enabled;
+    internal string RecorderStatus => recordingStatus.Text;
+    internal IReadOnlyList<RecorderVariantOption> RecorderVariants => driftOptions.Controls.OfType<RadioButton>()
+        .Select(option => new RecorderVariantOption((DriftVariant)option.Tag!, option.Text)).ToArray();
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal DriftVariant RecorderVariant
+    {
+        get => (DriftVariant)driftOptions.Controls.OfType<RadioButton>().Single(option => option.Checked).Tag!;
+        set => driftOptions.Controls.OfType<RadioButton>().Single(option => (DriftVariant)option.Tag! == value).Checked = true;
+    }
+    internal Task StartRecordingFromUiAsync() => StartRecordingAsync();
+    internal Task StopRecordingFromUiAsync() => StopRecordingAsync();
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal IWin32Window? CorrectionDialogOwner { get; set; }
+    private IWin32Window CorrectionOwner => CorrectionDialogOwner ?? this;
+    private Screen CorrectionScreen => CorrectionDialogOwner != null
+        ? Screen.FromHandle(CorrectionDialogOwner.Handle) : Screen.FromControl(this);
+    internal AppSettings CorrectionDraft => CorrectionValues();
+    internal CalibrationModel? CorrectionCalibrationDraft => calibrationDraft;
+    internal void SetManualCurveFromUi(bool xAxis, int left, int right)
+    {
+        if (left is < 100 or > 200 || right is < 100 or > 200)
+            throw new ArgumentOutOfRangeException(nameof(left), "Manual gain must be between 100 and 200 percent.");
+        (xAxis ? manualXPreview : manualYPreview).SetCurve(left, right, xAxis ? expoX.Value : expoY.Value);
+        RefreshCorrectionPreview();
+    }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal bool ManualCorrection
+    {
+        get => manualMode.Checked;
+        set => (value ? manualMode : calibratedMode).Checked = true;
+    }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal int CorrectionStrengthX { get => strengthX.Value; set => strengthX.Value = value; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal int CorrectionStrengthY { get => strengthY.Value; set => strengthY.Value = value; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal int CorrectionExpoX { get => expoX.Value; set => expoX.Value = value; }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal int CorrectionExpoY { get => expoY.Value; set => expoY.Value = value; }
+    internal string CorrectionStrengthLabelX => strengthLabelX.Text;
+    internal string CorrectionStrengthLabelY => strengthLabelY.Text;
+    internal string CorrectionExpoLabelX => expoLabelX.Text;
+    internal string CorrectionExpoLabelY => expoLabelY.Text;
+    internal void LoadCorrectionFromUi() => LoadCorrection();
+    internal void SaveCorrectionFromUi() => SaveCorrection();
+    internal void ClearCorrectionFromUi() => ClearCorrection();
+    internal void ApplyCorrectionFromUi() => ApplyCorrection();
+    internal void StartCalibrationFromUi() => OpenCalibration();
+    internal void TestCorrectionFromUi() => OpenCalibrationOverlay();
+
+    internal sealed record RecorderVariantOption(DriftVariant Variant, string Label);
+    internal sealed record StatusGazeSample(PointF Raw, PointF Corrected, TrackingConfidence Confidence, Rectangle Bounds);
 
     private void UpdateSettingsUi()
     {
@@ -203,6 +333,7 @@ internal sealed class MainForm : Form
         hold.Checked = settings.DefaultMode == MovementMode.HoldF9;
         cursor.ApplySettings(settings);
         toggle.Text = $"Enable cursor control ({settings.Shortcut})";
+        SettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void CreateCorrectionUi(TabPage tab)
@@ -259,23 +390,24 @@ internal sealed class MainForm : Form
         apply.Click += (_, _) => ApplyCorrection();
         load.Click += (_, _) => LoadCorrection();
         save.Click += (_, _) => SaveCorrection();
-        clear.Click += (_, _) =>
-        {
-            if (calibratedMode.Checked)
-            {
-                calibrationDraft = null;
-                calibrationDraftChanged = true;
-                RefreshCorrectionPreview();
-            }
-            else
-            {
-                manualXPreview.SetCurve(100, 100, 0);
-                manualYPreview.SetCurve(100, 100, 0);
-                expoX.Value = expoY.Value = 0;
-                RefreshCorrectionPreview();
-            }
-        };
+        clear.Click += (_, _) => ClearCorrection();
         SyncCorrectionControls();
+    }
+
+    private void ClearCorrection()
+    {
+        if (calibratedMode.Checked)
+        {
+            calibrationDraft = null;
+            calibrationDraftChanged = true;
+        }
+        else
+        {
+            manualXPreview.SetCurve(100, 100, 0);
+            manualYPreview.SetCurve(100, 100, 0);
+            expoX.Value = expoY.Value = 0;
+        }
+        RefreshCorrectionPreview();
     }
 
     private AppSettings CorrectionValues() => settings with
@@ -314,6 +446,7 @@ internal sealed class MainForm : Form
         correctionPreview.Calibration = calibrationDraft;
         correctionPreview.Settings = CorrectionValues();
         correctionPreview.Invalidate();
+        CorrectionChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private sealed record LegacyManualCurveProfile(
@@ -340,7 +473,7 @@ internal sealed class MainForm : Form
     private void LoadCorrection()
     {
         using var dialog = new OpenFileDialog { Filter = "JSON files (*.json)|*.json", Title = "Load gaze correction" };
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        if (dialog.ShowDialog(CorrectionOwner) != DialogResult.OK) return;
         try
         {
             if (calibratedMode.Checked)
@@ -404,7 +537,7 @@ internal sealed class MainForm : Form
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or ArgumentException or NotSupportedException)
         {
-            MessageBox.Show(this, $"Could not load gaze correction: {ex.Message}", "Gaze correction", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(CorrectionOwner, $"Could not load gaze correction: {ex.Message}", "Gaze correction", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -415,7 +548,7 @@ internal sealed class MainForm : Form
             Filter = "JSON files (*.json)|*.json", DefaultExt = "json", Title = "Save gaze correction",
             FileName = FilenameFormats.Timestamp(DateTime.Now) + ".json"
         };
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        if (dialog.ShowDialog(CorrectionOwner) != DialogResult.OK) return;
         try
         {
             string path = Path.GetFullPath(dialog.FileName);
@@ -437,7 +570,7 @@ internal sealed class MainForm : Form
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
         {
-            MessageBox.Show(this, $"Could not save gaze correction: {ex.Message}", "Gaze correction", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(CorrectionOwner, $"Could not save gaze correction: {ex.Message}", "Gaze correction", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -445,7 +578,7 @@ internal sealed class MainForm : Form
     {
         if (recordingGameBridge != null || startingRecording)
         {
-            MessageBox.Show(this, "Stop the recording before changing gaze correction.", "Gaze Recorder");
+            MessageBox.Show(CorrectionOwner, "Stop the recording before changing gaze correction.", "Gaze Recorder");
             return;
         }
         string? backup = null;
@@ -470,6 +603,7 @@ internal sealed class MainForm : Form
                 calibration = calibrationDraft;
                 calibrationDraftChanged = false;
                 cursor.Reset();
+                StatusChanged?.Invoke(this, EventArgs.Empty);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
@@ -487,7 +621,7 @@ internal sealed class MainForm : Form
                     message += $"\nCould not restore the previous calibration file: {rollback.Message}";
                 }
             }
-            MessageBox.Show(this, message, "Gaze correction", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(CorrectionOwner, message, "Gaze correction", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -523,7 +657,7 @@ internal sealed class MainForm : Form
         }
         try
         {
-            SettingsStore.Save(SettingsStore.StartupPath, candidate);
+            SettingsStore.Save(startupSettingsPath, candidate);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
         {
@@ -569,6 +703,8 @@ internal sealed class MainForm : Form
         tracking = null;
         lastTimestamp = Constants.NullDataTimestamp;
         hadFreshSample = false;
+        statusGaze = null;
+        gazeStatus.Text = "";
         try
         {
             trackingBounds = SystemInformation.VirtualScreen;
@@ -625,8 +761,10 @@ internal sealed class MainForm : Form
                     calibrationDraftChanged = false;
                     RefreshCorrectionPreview();
                     hadFreshSample = false;
+                    statusGaze = null;
                     BeamTrackingClient oldTracking = tracking;
                     tracking = null;
+                    StatusChanged?.Invoke(this, EventArgs.Empty);
                     await StopRecordingAsync();
                     oldTracking.Dispose();
                     Pause("Display layout changed. Reconnect to Beam and calibrate again.");
@@ -647,6 +785,7 @@ internal sealed class MainForm : Form
                 if (calibration != null && !IsCalibrationDisplayAvailable(calibration))
                 {
                     calibration = null;
+                    StatusChanged?.Invoke(this, EventArgs.Empty);
                     if (recordingGameBridge != null) await StopRecordingAsync();
                     if (settings.CorrectionMode == GazeCorrectionMode.Calibrated)
                     {
@@ -694,6 +833,7 @@ internal sealed class MainForm : Form
 
             if (state.TimestampInSeconds != lastTimestamp)
             {
+                bool wasFresh = hadFreshSample && Environment.TickCount64 - lastNewSampleAt <= settings.TrackingTimeoutMs;
                 lastTimestamp = state.TimestampInSeconds;
                 lastNewSampleAt = Environment.TickCount64;
                 hadFreshSample = true;
@@ -722,11 +862,15 @@ internal sealed class MainForm : Form
                 calibrationForm?.AddSample(lastNewSampleAt, raw);
                 PointF corrected = raw;
                 if (settings.CorrectionMode == GazeCorrectionMode.Manual)
-                    corrected = GazeCorrectionView.CorrectManual(raw, Screen.FromControl(this).Bounds, settings);
+                    corrected = GazeCorrectionView.CorrectManual(raw, CorrectionScreen.Bounds, settings);
                 else if (calibration != null)
                     corrected = calibration.Correct(raw, settings.GazeOffsetStrengthX, settings.GazeOffsetStrengthY);
                 overlayForm?.UpdateGaze(raw, corrected);
-                gazeStatus.Text = $"SDK gaze: {raw.X:F0}, {raw.Y:F0}  |  Corrected: {corrected.X:F0}, {corrected.Y:F0}  |  Confidence: {state.UnifiedScreenGaze.Confidence}";
+                var previousGaze = statusGaze;
+                statusGaze = new StatusGazeSample(raw, corrected, state.UnifiedScreenGaze.Confidence, trackingBounds);
+                string gazeDescription = $"SDK gaze: {raw.X:F0}, {raw.Y:F0}  |  Corrected: {corrected.X:F0}, {corrected.Y:F0}  |  Confidence: {state.UnifiedScreenGaze.Confidence}";
+                if (gazeStatus.Text != gazeDescription) gazeStatus.Text = gazeDescription;
+                else if (!wasFresh || statusGaze != previousGaze) StatusChanged?.Invoke(this, EventArgs.Empty);
                 if (corrected != raw)
                 {
                     point = new BeamPoint((int)Math.Round(corrected.X), (int)Math.Round(corrected.Y));
@@ -752,6 +896,7 @@ internal sealed class MainForm : Form
             timer.Stop();
             trackingFaulted = true;
             hadFreshSample = false;
+            statusGaze = null;
             calibrationForm?.Abort($"Could not receive gaze data: {ex.Message}");
             overlayForm?.Abort($"Could not receive gaze data: {ex.Message}");
             Pause($"Beam error: {ex.Message} Close and reopen the prototype to retry.");
@@ -764,6 +909,7 @@ internal sealed class MainForm : Form
     {
         gameBridgeView.ClearGaze();
         hadFreshSample = false;
+        statusGaze = null;
         calibrationForm?.ClearSamples();
         overlayForm?.ClearGaze(message);
         gazeStatus.Text = "No valid gaze.";
@@ -804,19 +950,19 @@ internal sealed class MainForm : Form
     {
         if (recordingGameBridge != null || startingRecording)
         {
-            MessageBox.Show(this, "Stop the recording before calibrating.", "Gaze Recorder");
+            MessageBox.Show(CorrectionOwner, "Stop the recording before calibrating.", "Gaze Recorder");
             return;
         }
         if (tracking == null || !hadFreshSample || Environment.TickCount64 - lastNewSampleAt > settings.TrackingTimeoutMs)
         {
-            MessageBox.Show(this, "Wait for fresh Beam gaze data before calibrating.", "Calibration",
+            MessageBox.Show(CorrectionOwner, "Wait for fresh Beam gaze data before calibrating.", "Calibration",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         Pause("Cursor control paused for calibration.");
         if (!ReleaseClick())
         {
-            MessageBox.Show(this, "Could not release the simulated mouse button. Release it before calibrating.",
+            MessageBox.Show(CorrectionOwner, "Could not release the simulated mouse button. Release it before calibrating.",
                 "Calibration", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
@@ -825,14 +971,14 @@ internal sealed class MainForm : Form
         timer.Interval = 5;
         try
         {
-            using var dialog = new CalibrationForm(Screen.FromControl(this), SystemInformation.VirtualScreen);
+            using var dialog = new CalibrationForm(CorrectionScreen, SystemInformation.VirtualScreen);
             calibrationForm = dialog;
-            DialogResult result = dialog.ShowDialog(this);
+            DialogResult result = dialog.ShowDialog(CorrectionOwner);
             calibrationForm = null;
             if (result != DialogResult.OK || dialog.Result == null) return;
             if (!dialog.MatchesDisplay())
             {
-                MessageBox.Show(this, "The display layout changed. Calibration was not saved.",
+                MessageBox.Show(CorrectionOwner, "The display layout changed. Calibration was not saved.",
                     "Calibration", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
@@ -842,7 +988,7 @@ internal sealed class MainForm : Form
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
             {
-                MessageBox.Show(this, $"Could not save calibration: {ex.Message}\nThe previous calibration remains active.",
+                MessageBox.Show(CorrectionOwner, $"Could not save calibration: {ex.Message}\nThe previous calibration remains active.",
                     "Calibration", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
@@ -854,7 +1000,7 @@ internal sealed class MainForm : Form
             status.Text = settings.CorrectionMode == GazeCorrectionMode.Calibrated
                 ? $"Calibration applied. Fit RMS: {calibration.RootMeanSquareError:F1} px. Cursor control remains paused."
                 : "Calibration saved. Select Calibrate correction and Apply to activate it.";
-            if (MessageBox.Show(this,
+            if (MessageBox.Show(CorrectionOwner,
                     $"Calibration saved.\nFit RMS error: {calibration.RootMeanSquareError:F1} px (training points).\n" +
                     (settings.CorrectionMode == GazeCorrectionMode.Manual ? "Manual correction remains active until you select Calibrate correction and Apply.\n" : "") +
                     "\nOpen the overlay test for the currently applied correction?",
@@ -874,30 +1020,30 @@ internal sealed class MainForm : Form
         if (settings.CorrectionMode == GazeCorrectionMode.Calibrated &&
             (calibration == null || !IsCalibrationDisplayAvailable(calibration)))
         {
-            MessageBox.Show(this, "A valid calibration for the current display is required.", "Gaze calibration overlay test",
+            MessageBox.Show(CorrectionOwner, "A valid calibration for the current display is required.", "Gaze calibration overlay test",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         if (tracking == null || trackingFaulted)
         {
-            MessageBox.Show(this, "Connect to Beam before opening the overlay test.", "Gaze calibration overlay test",
+            MessageBox.Show(CorrectionOwner, "Connect to Beam before opening the overlay test.", "Gaze calibration overlay test",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         Screen? screen = settings.CorrectionMode == GazeCorrectionMode.Manual
-            ? Screen.FromControl(this)
+            ? CorrectionScreen
             : Screen.AllScreens.FirstOrDefault(item =>
                 calibration != null && calibration.MatchesScreen(item.DeviceName, item.Bounds, SystemInformation.VirtualScreen));
         if (screen == null)
         {
-            MessageBox.Show(this, "The calibrated screen is no longer available.", "Gaze calibration overlay test",
+            MessageBox.Show(CorrectionOwner, "The calibrated screen is no longer available.", "Gaze calibration overlay test",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         Pause("Cursor control paused for the gaze calibration overlay test.");
         if (!ReleaseClick())
         {
-            MessageBox.Show(this, "Could not release the simulated mouse button. Release it before opening the overlay test.",
+            MessageBox.Show(CorrectionOwner, "Could not release the simulated mouse button. Release it before opening the overlay test.",
                 "Gaze calibration overlay test", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
@@ -909,7 +1055,7 @@ internal sealed class MainForm : Form
         {
             using var dialog = new GazeCalibrationOverlayForm(screen);
             overlayForm = dialog;
-            dialog.ShowDialog(this);
+            dialog.ShowDialog(CorrectionOwner);
         }
         finally
         {
@@ -1004,19 +1150,19 @@ internal sealed class MainForm : Form
         if (tracking == null || recorder != null || startingRecording || stoppingRecording) return Task.CompletedTask;
         if (recordGame.Checked && gameBridgeView.ActiveBridge == null)
         {
-            MessageBox.Show(this, "Start listening in the Game Bridge tab before recording game events.",
+            MessageBox.Show(RecorderDialogOwner ?? this, "Start listening in the Game Bridge tab before recording game events.",
                 "Gaze Recorder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return Task.CompletedTask;
         }
         if (recordGame.Checked && calibration == null)
         {
-            MessageBox.Show(this, "Calibrate gaze before recording a run for the raw and calibrated comparison.",
+            MessageBox.Show(RecorderDialogOwner ?? this, "Calibrate gaze before recording a run for the raw and calibrated comparison.",
                 "Gaze Recorder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return Task.CompletedTask;
         }
         if (recordGame.Checked && (!hadFreshSample || Environment.TickCount64 - lastNewSampleAt > settings.TrackingTimeoutMs))
         {
-            MessageBox.Show(this, "Wait for fresh gaze data before starting a game recording.",
+            MessageBox.Show(RecorderDialogOwner ?? this, "Wait for fresh gaze data before starting a game recording.",
                 "Gaze Recorder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return Task.CompletedTask;
         }
@@ -1024,7 +1170,7 @@ internal sealed class MainForm : Form
             (bridge.State.LastSnapshotTicks == 0 ||
              (Stopwatch.GetTimestamp() - bridge.State.LastSnapshotTicks) / (double)Stopwatch.Frequency > 2))
         {
-            MessageBox.Show(this, "Wait for fresh game snapshots before starting the recording.",
+            MessageBox.Show(RecorderDialogOwner ?? this, "Wait for fresh game snapshots before starting the recording.",
                 "Gaze Recorder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return Task.CompletedTask;
         }
@@ -1033,7 +1179,7 @@ internal sealed class MainForm : Form
             Pause("Cursor control paused during passive recording.");
             if (!ReleaseClick())
             {
-                MessageBox.Show(this, "Windows could not release the simulated mouse button. Recording was not started.",
+                MessageBox.Show(RecorderDialogOwner ?? this, "Windows could not release the simulated mouse button. Recording was not started.",
                     "Gaze Recorder", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return Task.CompletedTask;
             }
@@ -1078,7 +1224,7 @@ internal sealed class MainForm : Form
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
                                    InvalidOperationException or NotSupportedException or JsonException)
         {
-            MessageBox.Show(this, $"Could not start gaze recording: {ex.Message}", "Gaze Recorder",
+            MessageBox.Show(RecorderDialogOwner ?? this, $"Could not start gaze recording: {ex.Message}", "Gaze Recorder",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
@@ -1131,7 +1277,7 @@ internal sealed class MainForm : Form
         catch (Exception ex)
         {
             recordingStatus.Text = $"Recording could not be finalized; partial file retained.\n{active.CurrentPath}\n{ex.Message}";
-            MessageBox.Show(this, recordingStatus.Text, "Gaze Recorder", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(RecorderDialogOwner ?? this, recordingStatus.Text, "Gaze Recorder", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {

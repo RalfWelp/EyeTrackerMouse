@@ -1,0 +1,990 @@
+using System.Reflection;
+using System.ComponentModel;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using WpfPrimitives = System.Windows.Controls.Primitives;
+using Wpf = System.Windows.Controls;
+using Forms = System.Windows.Forms;
+using EyeTrackerMouse;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main()
+    {
+        var window = new MainWindow();
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var legacy = (Forms.Form)typeof(MainWindow).GetField("legacyForm", flags)!.GetValue(window)!;
+        typeof(MainWindow).GetField("backendReady", flags)!.SetValue(window, true);
+        typeof(MainWindow).GetMethod("UpdateRecorder", flags)!.Invoke(window, null);
+        T Field<T>(string name) where T : class => (T)legacy.GetType().GetField(name, flags)!.GetValue(legacy)!;
+        T Control<T>(string name) where T : class => (T)window.FindName(name);
+        void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+
+        Check(Control<Wpf.Image>("BrandLogo").Source is BitmapSource logo && logo.PixelWidth >= 256,
+            "Navigation logo did not load");
+        Check(window.Icon is BitmapSource, "WPF window icon did not load");
+        using (var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("EyeTrackerMouse.Heimdall.ico")
+            ?? throw new Exception("Application icon resource is missing"))
+        {
+            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            int[] sizes = decoder.Frames.Select(frame => frame.PixelWidth).ToArray();
+            Check(new[] { 16, 20, 24, 32, 40, 48, 64, 128, 256 }.All(sizes.Contains),
+                "Application icon is missing DPI sizes");
+            stream.Position = 0;
+            var actual = legacy.Icon ?? throw new Exception("WinForms window icon is missing");
+            using var expected = new System.Drawing.Icon(stream, actual.Size);
+            using var expectedNative = System.Drawing.Icon.FromHandle(expected.Handle);
+            using var actualNative = System.Drawing.Icon.FromHandle(actual.Handle);
+            using var expectedBitmap = expectedNative.ToBitmap();
+            using var actualBitmap = actualNative.ToBitmap();
+            for (int y = 0; y < actualBitmap.Height; y++)
+                for (int x = 0; x < actualBitmap.Width; x++)
+                    Check(actualBitmap.GetPixel(x, y).ToArgb() == expectedBitmap.GetPixel(x, y).ToArgb(),
+                        "WinForms window icon differs from the application icon");
+        }
+
+        var folder = Control<Wpf.TextBox>("RecordingFolder");
+        var legacyFolder = Field<Forms.TextBox>("recordingDirectory");
+        folder.Text = "test-folder";
+        Check(legacyFolder.Text == "test-folder", "WPF folder did not reach recorder");
+        legacyFolder.Text = "other-folder";
+        Check(folder.Text == "other-folder", "Recorder folder did not update WPF");
+
+        var checkbox = Control<Wpf.CheckBox>("IncludeGame");
+        var legacyCheckbox = Field<Forms.CheckBox>("recordGame");
+        checkbox.IsChecked = false;
+        Check(!legacyCheckbox.Checked, "WPF checkbox did not reach recorder");
+        legacyCheckbox.Checked = true;
+        Check(checkbox.IsChecked == true, "Recorder checkbox did not update WPF");
+        legacyCheckbox.Enabled = false;
+        Check(!checkbox.IsEnabled, "Recorder checkbox disabled state was lost");
+        legacyCheckbox.Enabled = true;
+        checkbox.ApplyTemplate();
+        var checkboxPeer = new CheckBoxAutomationPeer(checkbox);
+        var checkboxToggle = (IToggleProvider)checkboxPeer.GetPattern(PatternInterface.Toggle);
+        checkboxToggle.Toggle();
+        Check(!legacyCheckbox.Checked &&
+              ((System.Windows.Shapes.Path)checkbox.Template.FindName("Check", checkbox)).Visibility == Visibility.Collapsed,
+            "Themed checkbox did not toggle off");
+        checkboxToggle.Toggle();
+        Check(legacyCheckbox.Checked &&
+              ((System.Windows.Shapes.Path)checkbox.Template.FindName("Check", checkbox)).Visibility == Visibility.Visible,
+            "Themed checkbox did not toggle on");
+
+        var hold = Control<Wpf.RadioButton>("HoldMode");
+        hold.ApplyTemplate();
+        var holdPeer = new RadioButtonAutomationPeer(hold);
+        ((ISelectionItemProvider)holdPeer.GetPattern(PatternInterface.SelectionItem)).Select();
+        Check(Field<Forms.RadioButton>("hold").Checked &&
+              ((System.Windows.Shapes.Ellipse)hold.Template.FindName("Dot", hold)).Visibility == Visibility.Visible,
+            "Themed movement mode did not select hold mode");
+        Control<Wpf.RadioButton>("ContinuousMode").IsChecked = true;
+
+        var combo = Control<Wpf.ComboBox>("DriftVariant");
+        var options = Field<Forms.FlowLayoutPanel>("driftOptions");
+        for (int i = 0; i < options.Controls.Count; i++)
+        {
+            combo.SelectedIndex = i;
+            var selected = (Forms.RadioButton)options.Controls[i];
+            Check(selected.Checked, $"Drift variant {i} did not reach recorder");
+        }
+        ((Forms.RadioButton)options.Controls[0]).Checked = true;
+        Check(combo.SelectedIndex == 0, "Recorder variant did not update WPF");
+        options.Enabled = false;
+        Check(!combo.IsEnabled, "Recorder variant disabled state was lost");
+        TestComboTemplate(window);
+
+        var message = Field<Forms.Label>("recordingStatus");
+        message.Text = "Recording error";
+        Check(Control<Wpf.TextBlock>("RecordingText").Text == "Recording error", "Recorder error was not shown");
+        Check(!Control<Wpf.Button>("StopRecordingButton").IsEnabled, "Stop enabled without recording");
+        TestFocusOutlines(window);
+        TestStatus();
+        TestCorrection(window, legacy);
+        TestCorrectionPreviewLayout(window);
+        TestBridge(window, legacy);
+        TestSettings(window, legacy);
+        TestOverlayProfiles(window, legacy);
+        TestColourPicker(window);
+        legacy.Dispose();
+        Console.WriteLine("PASS: isolated WPF status, settings, recorder, gaze correction and game bridge synchronization and safety states");
+    }
+
+    private static void TestColourPicker(MainWindow owner)
+    {
+        var type = typeof(MainWindow).Assembly.GetType("EyeTrackerMouse.ColourPickerWindow")!;
+        var picker = (Window)Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.NonPublic,
+            null, [owner, 0x965BFF], null)!;
+        T Control<T>(string name) where T : class => (T)picker.FindName(name);
+        int Selected() => (int)type.GetProperty("SelectedRgb", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(picker)!;
+        void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+        var hex = Control<Wpf.TextBox>("ColourHex");
+        var red = Control<Wpf.Slider>("RedSlider");
+        var green = Control<Wpf.Slider>("GreenSlider");
+        var blue = Control<Wpf.Slider>("BlueSlider");
+        var confirm = Control<Wpf.Button>("ConfirmColour");
+        var error = Control<Wpf.TextBlock>("ColourError");
+        Check(hex.Text == "#965BFF" && red.Value == 150 && green.Value == 91 && blue.Value == 255,
+            "Colour picker did not initialize from the existing colour");
+
+        hex.Text = "#12ab34";
+        Check(Selected() == 0x12AB34 && red.Value == 18 && green.Value == 171 && blue.Value == 52 &&
+              Control<Wpf.TextBlock>("PreviewHex").Text == "#12AB34" && confirm.IsEnabled,
+            "Hex input did not update RGB sliders and preview");
+        hex.Text = "#12ZZ34";
+        Check(!confirm.IsEnabled && !string.IsNullOrEmpty(error.Text) && Selected() == 0x12AB34,
+            "Invalid hex input was accepted or overwrote the last valid colour");
+        red.Value = 255;
+        Check(confirm.IsEnabled && hex.Text == "#FFAB34" && Selected() == 0xFFAB34,
+            "RGB slider did not restore a valid colour after invalid input");
+
+        var area = Control<Wpf.Grid>("SaturationValueArea");
+        var band = Control<Wpf.Grid>("HueBand");
+        area.Measure(new System.Windows.Size(300, 140));
+        area.Arrange(new Rect(0, 0, 300, 140));
+        band.Measure(new System.Windows.Size(300, 18));
+        band.Arrange(new Rect(0, 0, 300, 18));
+        var updatePalette = type.GetMethod("UpdatePalette", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        updatePalette.Invoke(picker, [band, new System.Windows.Point(100, 9)]);
+        updatePalette.Invoke(picker, [area, new System.Windows.Point(300, 0)]);
+        Check(Selected() == 0x00FF00 && hex.Text == "#00FF00", "Palette did not select green");
+        var marker = Control<Wpf.Grid>("ColourMarker");
+        Check(Wpf.Canvas.GetLeft(marker) == 286 && Wpf.Canvas.GetTop(marker) == 0,
+            "Palette marker was clipped at the edge");
+        updatePalette.Invoke(picker, [area, new System.Windows.Point(150, 70)]);
+        Check(Selected() == 0x408040, "Palette saturation and brightness did not map correctly");
+        hex.Text = "#000000";
+        updatePalette.Invoke(picker, [band, new System.Windows.Point(200, 9)]);
+        Check(Selected() == 0, "Changing hue unexpectedly changed black");
+        updatePalette.Invoke(picker, [area, new System.Windows.Point(300, 0)]);
+        Check(Selected() == 0x0000FF, "Hue selection was not retained while black");
+    }
+
+    private static void TestFocusOutlines(MainWindow window)
+    {
+        var panel = new Wpf.StackPanel { Orientation = Wpf.Orientation.Horizontal };
+        var primary = new Wpf.Button { Style = (Style)window.FindResource("Action"), Content = "Apply" };
+        var secondary = new Wpf.Button { Style = (Style)window.FindResource("SecondaryAction"), Content = "Save" };
+        var navigation = new Wpf.RadioButton { Style = (Style)window.FindResource("NavButton"), Content = "Status" };
+        panel.Children.Add(primary);
+        panel.Children.Add(secondary);
+        panel.Children.Add(navigation);
+        panel.Measure(new System.Windows.Size(1000, 100));
+        panel.Arrange(new Rect(0, 0, 1000, 100));
+        panel.UpdateLayout();
+
+        foreach (var control in new Wpf.Control[] { primary, secondary, navigation })
+        {
+            control.ApplyTemplate();
+            var surface = (Wpf.Border)control.Template.FindName("Surface", control);
+            var outline = (Wpf.Border)control.Template.FindName("FocusOutline", control);
+            var trigger = control.Template.Triggers.OfType<Trigger>()
+                .Single(t => t.Property == UIElement.IsKeyboardFocusedProperty && Equals(t.Value, true));
+            if (outline.Opacity != 0 || outline.IsHitTestVisible ||
+                !trigger.Setters.OfType<Setter>().Any(s => s.TargetName == "FocusOutline" &&
+                    s.Property == UIElement.OpacityProperty && Equals(s.Value, 1d)))
+                throw new Exception("Keyboard focus outline is missing or not connected to the focus state");
+
+            var size = control.RenderSize;
+            var contentPosition = surface.Child.TransformToAncestor(panel).Transform(new System.Windows.Point());
+            var nextPosition = navigation.TransformToAncestor(panel).Transform(new System.Windows.Point());
+            outline.Opacity = 1;
+            panel.UpdateLayout();
+            if (control.RenderSize != size ||
+                surface.Child.TransformToAncestor(panel).Transform(new System.Windows.Point()) != contentPosition ||
+                navigation.TransformToAncestor(panel).Transform(new System.Windows.Point()) != nextPosition)
+                throw new Exception("Focus outline changed button or neighbouring content layout");
+            outline.ClearValue(UIElement.OpacityProperty);
+        }
+
+        foreach (string key in new[] { "DarkRadio", "DarkCheckBox" })
+        {
+            var control = key == "DarkRadio" ? (Wpf.Control)new Wpf.RadioButton() : new Wpf.CheckBox();
+            control.Style = (Style)window.FindResource(key);
+            control.ApplyTemplate();
+            var trigger = control.Template.Triggers.OfType<Trigger>()
+                .Single(t => t.Property == UIElement.IsKeyboardFocusedProperty && Equals(t.Value, true));
+            if (trigger.Setters.OfType<Setter>().Any(s => s.Property == Wpf.Border.BorderThicknessProperty))
+                throw new Exception("Keyboard focus changes the checkbox or radio outline thickness");
+        }
+    }
+
+    private static void TestStatus()
+    {
+        var window = new MainWindow();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var form = (Forms.Form)typeof(MainWindow).GetField("legacyForm", flags)!.GetValue(window)!;
+        var formType = form.GetType();
+        var assembly = formType.Assembly;
+        var trackingField = formType.GetField("tracking", flags)!;
+        T Control<T>(string name) where T : class => (T)window.FindName(name);
+        void Set(string name, object? value) => formType.GetField(name, flags)!.SetValue(form, value);
+        void Update() => typeof(MainWindow).GetMethod("UpdateStatus", flags)!.Invoke(window, null);
+        void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+        string Text(string name) => Control<Wpf.TextBlock>(name).Text;
+        var gazeLabel = (Forms.Label)formType.GetField("gazeStatus", flags)!.GetValue(form)!;
+        var statusLabel = (Forms.Label)formType.GetField("status", flags)!.GetValue(form)!;
+        var canvas = Control<Wpf.Canvas>("GazeMap");
+        var rawMarker = Control<System.Windows.Shapes.Ellipse>("RawMarker");
+        var correctedMarker = Control<System.Windows.Shapes.Ellipse>("CorrectedMarker");
+        var sampleType = formType.GetNestedType("StatusGazeSample", BindingFlags.NonPublic)!;
+        var confidenceType = assembly.GetType("Eyeware.BeamEyeTracker.TrackingConfidence")!;
+        object Sample(System.Drawing.PointF raw, System.Drawing.PointF corrected) =>
+            Activator.CreateInstance(sampleType, raw, corrected, Enum.Parse(confidenceType, "High"),
+                new System.Drawing.Rectangle(-1920, -100, 3840, 1080))!;
+        try
+        {
+            Update();
+            Check(Text("SdkStateText") == "Disconnected" && Text("GazeStateText") == "No fresh gaze" &&
+                  Text("CursorStateText") == "Paused" && Text("ConfidenceText").Contains("unavailable"),
+                "Initial status should be disconnected, paused and without gaze");
+            Check(Text("CorrectionStateText") == "Calibration unavailable" &&
+                  Text("SettingsText").Contains("Adaptive measurement"),
+                "Calibration availability or detailed settings were lost");
+
+            trackingField.SetValue(form, System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(trackingField.FieldType));
+            Set("statusGaze", Sample(new(-1920, -100), new(0, 440)));
+            Set("hadFreshSample", true);
+            Set("lastNewSampleAt", Environment.TickCount64);
+            canvas.Measure(new System.Windows.Size(400, 200));
+            canvas.Arrange(new Rect(0, 0, 400, 200));
+            gazeLabel.Text = "SDK gaze test sample";
+            Check(Text("SdkStateText") == "Connected" && Text("GazeStateText") == "Receiving" &&
+                  Text("RawGazeText").Contains("-1920") && Text("CorrectedGazeText").Contains("440") &&
+                  Text("ConfidenceText") == "SDK confidence: High",
+                "Fresh gaze data did not update the status dashboard");
+            Check(rawMarker.Visibility == Visibility.Visible && correctedMarker.Visibility == Visibility.Visible &&
+                  Math.Abs(Wpf.Canvas.GetLeft(rawMarker) + rawMarker.Width / 2 - 10) < 0.01 &&
+                  Math.Abs(Wpf.Canvas.GetLeft(correctedMarker) + correctedMarker.Width / 2 - 200) < 0.01 &&
+                  Math.Abs(Wpf.Canvas.GetTop(correctedMarker) + correctedMarker.Height / 2 - 100) < 0.01,
+                "Gaze map did not preserve virtual desktop coordinates and aspect ratio");
+
+            Set("statusGaze", Sample(new(1920, 0), new(0, 440)));
+            gazeLabel.Text = "SDK gaze outside test sample";
+            Check(rawMarker.Visibility == Visibility.Collapsed && correctedMarker.Visibility == Visibility.Visible,
+                "Out-of-bounds gaze must not be plotted at the screen edge");
+            Set("lastNewSampleAt", Environment.TickCount64 - 6000);
+            Update();
+            Check(Text("GazeStateText") == "No fresh gaze" && Text("RawGazeText") == "—" &&
+                  rawMarker.Visibility == Visibility.Collapsed && correctedMarker.Visibility == Visibility.Collapsed,
+                "Stale gaze remained visible");
+
+            Set("enabled", true);
+            formType.GetMethod("LoseTracking", flags)!.Invoke(form, ["Tracking lost in test."]);
+            Check(Text("CursorStateText") == "Waiting to resume" && Text("TrackingText").Contains("Tracking lost in test."),
+                "Tracking loss or automatic recovery state was not displayed");
+            formType.GetMethod("Pause", flags)!.Invoke(form, ["Paused in test."]);
+            Check(Text("CursorStateText") == "Paused" && Text("TrackingText") == "Paused in test.",
+                "Pausing did not cancel the displayed recovery state");
+            Set("enabled", true);
+            statusLabel.Text = "Tracking restored in test.";
+            Check(Text("CursorStateText") == "Enabled", "Resumed cursor control was not displayed");
+
+            Set("trackingFaulted", true);
+            statusLabel.Text = "Beam error: diagnostic details.";
+            Check(Text("SdkStateText") == "Error" && Text("TrackingText") == "Beam error: diagnostic details.",
+                "SDK error or full diagnostic message was lost");
+            Set("trackingFaulted", false);
+            Set("enabled", false);
+            var settings = formType.GetField("settings", flags)!.GetValue(form)!;
+            var changed = settings.GetType().GetMethod("<Clone>$")!.Invoke(settings, null)!;
+            changed.GetType().GetProperty("UseKalman")!.SetValue(changed, false);
+            changed.GetType().GetProperty("AutoResume")!.SetValue(changed, false);
+            changed.GetType().GetProperty("TrackingTimeoutMs")!.SetValue(changed, 800);
+            var correction = changed.GetType().GetProperty("CorrectionMode")!;
+            correction.SetValue(changed, Enum.Parse(correction.PropertyType, "Manual"));
+            Set("settings", changed);
+            formType.GetMethod("UpdateSettingsUi", flags)!.Invoke(form, null);
+            Check(Text("CorrectionStateText") == "Manual curves" && Text("FilterStateText").StartsWith("Exponential") &&
+                  Text("RecoveryStateText").Contains("off") && Text("RecoveryStateText").Contains("800") &&
+                  Text("SettingsText").Contains("Adaptive measurement"),
+                "Active settings summary or detailed parameters did not update");
+        }
+        finally
+        {
+            trackingField.SetValue(form, null);
+            form.Dispose();
+        }
+    }
+
+    private static void TestSettings(MainWindow window, Forms.Form legacy)
+    {
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var panel = (SettingsPanel)window.FindName("SettingsPage");
+        T Control<T>(string name) where T : class => (T)panel.FindName(name);
+        object Values() => panel.GetType().GetMethod("GetValues", flags)!.Invoke(panel, null)!;
+        void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+        void Invalid(string expected)
+        {
+            try { Values(); throw new Exception("Invalid settings were accepted"); }
+            catch (TargetInvocationException ex) when (ex.InnerException is System.IO.InvalidDataException error &&
+                                                       error.Message.Contains(expected)) { }
+        }
+        var settingsField = legacy.GetType().GetField("settings", flags)!;
+        var original = settingsField.GetValue(legacy)!;
+        Check(Equals(original, Values()), "WPF settings did not round-trip the current values");
+        ((Wpf.RadioButton)window.FindName("SettingsNav")).IsChecked = true;
+        Check(panel.Visibility == Visibility.Visible &&
+              ((System.Windows.Forms.Integration.WindowsFormsHost)window.FindName("LegacyHost")).Visibility == Visibility.Hidden &&
+              (bool)legacy.GetType().GetField("settingsOpen", flags)!.GetValue(legacy)!,
+            "Settings navigation did not keep cursor control paused");
+
+        var kalman = Control<Wpf.CheckBox>("UseKalman");
+        var adaptive = Control<Wpf.CheckBox>("UseAdaptive");
+        var smoothing = Control<Wpf.TextBox>("Smoothing");
+        var process = Control<Wpf.TextBox>("KalmanProcess");
+        var adaptiveProcess = Control<Wpf.TextBox>("ProcessLow");
+        kalman.IsChecked = false;
+        Check(smoothing.IsEnabled && !adaptive.IsEnabled && !process.IsEnabled && !adaptiveProcess.IsEnabled,
+            "Kalman-off input states are incorrect");
+        kalman.IsChecked = true;
+        adaptive.IsChecked = false;
+        Check(!smoothing.IsEnabled && adaptive.IsEnabled && process.IsEnabled && !adaptiveProcess.IsEnabled,
+            "Fixed-noise input states are incorrect");
+        adaptive.IsChecked = true;
+        Check(!process.IsEnabled && adaptiveProcess.IsEnabled, "Adaptive-noise input states are incorrect");
+        Control<Wpf.CheckBox>("UseDeadZone").IsChecked = false;
+        Check(!Control<Wpf.TextBox>("DeadZoneThreshold").IsEnabled, "Dead-zone input should be disabled");
+        Control<Wpf.CheckBox>("UseDeadZone").IsChecked = true;
+
+        var inputs = new Dictionary<string, (string Property, object Value)>
+        {
+            ["TrackingTimeout"] = ("TrackingTimeoutMs", 900), ["ResumeWindow"] = ("ResumeWindowMs", 7000),
+            ["Smoothing"] = ("Smoothing", 0.42m), ["KalmanProcess"] = ("KalmanProcessNoise", 0.61m),
+            ["KalmanMeasurement"] = ("KalmanMeasurementNoise", 2.71m),
+            ["ProcessLow"] = ("AdaptiveProcessNoiseLow", 0.31m),
+            ["ProcessMedium"] = ("AdaptiveProcessNoiseMedium", 0.21m),
+            ["ProcessHigh"] = ("AdaptiveProcessNoiseHigh", 0.11m),
+            ["MeasurementLow"] = ("AdaptiveMeasurementNoiseLow", 9.1m),
+            ["MeasurementMedium"] = ("AdaptiveMeasurementNoiseMedium", 6.1m),
+            ["MeasurementHigh"] = ("AdaptiveMeasurementNoiseHigh", 3.1m),
+            ["DeadZoneThreshold"] = ("DeadZoneThreshold", 1.25m),
+            ["DeadZoneFreeze"] = ("DeadZoneFreezeStrength", 0.4m)
+        };
+        foreach (var (name, field) in inputs)
+            Control<Wpf.TextBox>(name).Text = Convert.ToString(field.Value, System.Globalization.CultureInfo.InvariantCulture)!;
+        Check(Control<Wpf.TextBlock>("SettingsMessage").Text.Contains("not been applied"),
+            "Editing settings did not mark the draft as unapplied");
+        Control<Wpf.CheckBox>("ModifierControl").IsChecked = true;
+        Control<Wpf.CheckBox>("AutoResume").IsChecked = false;
+        Control<Wpf.ComboBox>("DefaultMode").SelectedIndex = 1;
+        Control<Wpf.ComboBox>("Theme").SelectedIndex = 1;
+        var current = Values();
+        foreach (var (_, field) in inputs)
+            Check(Equals(current.GetType().GetProperty(field.Property)!.GetValue(current), field.Value),
+                $"Setting {field.Property} did not reach the draft");
+        Check((bool)current.GetType().GetProperty("Control")!.GetValue(current)! &&
+              !(bool)current.GetType().GetProperty("AutoResume")!.GetValue(current)! &&
+              current.GetType().GetProperty("DefaultMode")!.GetValue(current)!.ToString() == "HoldF9" &&
+              current.GetType().GetProperty("Theme")!.GetValue(current)!.ToString() == "Light",
+            "Shortcut, recovery, mode or theme selection did not reach the draft");
+        Check(ReferenceEquals(original, settingsField.GetValue(legacy)), "Editing settings applied them unexpectedly");
+        ((Wpf.RadioButton)window.FindName("StatusNav")).IsChecked = true;
+        ((Wpf.RadioButton)window.FindName("SettingsNav")).IsChecked = true;
+        Check(Control<Wpf.TextBox>("TrackingTimeout").Text == "900", "Settings draft was lost during navigation");
+
+        smoothing.Text = "not-a-number";
+        Invalid("Smoothing");
+        smoothing.Text = "1.5";
+        Invalid("Smoothing");
+        smoothing.Text = "0.42";
+        var click = Control<Wpf.CheckBox>("KeyboardClick");
+        var clickKey = Control<Wpf.ComboBox>("ClickKey");
+        click.IsChecked = true;
+        clickKey.SelectedItem = Control<Wpf.ComboBox>("PauseKey").SelectedItem;
+        Invalid("click key");
+        clickKey.SelectedItem = Forms.Keys.F7;
+        current = Values();
+        Check((bool)current.GetType().GetProperty("KeyboardClickEnabled")!.GetValue(current)! &&
+              (Forms.Keys)current.GetType().GetProperty("ClickKey")!.GetValue(current)! == Forms.Keys.F7,
+            "Click settings did not reach the draft");
+
+        var recording = legacy.GetType().GetField("startingRecording", flags)!;
+        recording.SetValue(legacy, true);
+        string? error = (string?)legacy.GetType().GetMethod("ApplySettingsFromUi", flags)!.Invoke(legacy, [current]);
+        recording.SetValue(legacy, false);
+        Check(error != null && error.Contains("Stop the recording") && ReferenceEquals(original, settingsField.GetValue(legacy)),
+            "Recording safety did not prevent applying settings");
+
+        var clone = original.GetType().GetMethod("<Clone>$")!.Invoke(original, null)!;
+        clone.GetType().GetProperty("ManualXExpo")!.SetValue(clone, 23);
+        settingsField.SetValue(legacy, clone);
+        current = Values();
+        Check((int)current.GetType().GetProperty("ManualXExpo")!.GetValue(current)! == 23,
+            "Applying settings would overwrite a newer correction");
+        var assembly = typeof(MainWindow).Assembly;
+        var form = assembly.GetType("EyeTrackerMouse.SettingsForm")!;
+        var store = assembly.GetType("EyeTrackerMouse.SettingsStore")!;
+        var save = form.GetMethod("SaveProfile", BindingFlags.Static | BindingFlags.NonPublic)!;
+        string file = System.IO.Path.GetTempFileName();
+        try
+        {
+            save.Invoke(null, [file, current]);
+            var loaded = store.GetMethod("Load")!.Invoke(null, [file])!;
+            Check(Equals(current, loaded), "WPF configuration profile did not round-trip");
+            panel.GetType().GetMethod("SetValues", flags)!.Invoke(panel, [loaded, true]);
+            Check(Equals(current, Values()), "Loading a profile did not restore the settings draft");
+            string startup = (string)store.GetProperty("StartupPath")!.GetValue(null)!;
+            try { save.Invoke(null, [startup, current]); throw new Exception("Profile export allowed overwriting startup settings"); }
+            catch (TargetInvocationException ex) when (ex.InnerException is System.IO.InvalidDataException) { }
+        }
+        finally { System.IO.File.Delete(file); }
+        settingsField.SetValue(legacy, original);
+    }
+
+    private static void TestOverlayProfiles(MainWindow window, Forms.Form legacy)
+    {
+        new WindowInteropHelper(window).EnsureHandle();
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var panel = (VisualSettingsPanel)window.FindName("VisualPage");
+        var general = (SettingsPanel)window.FindName("SettingsPage");
+        T Control<T>(string name) where T : class => (T)panel.FindName(name);
+        void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+        object Values() => general.GetType().GetMethod("GetValues", flags)!.Invoke(general, null)!;
+        void Click(string name) => Control<Wpf.Button>(name).RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+        var editor = Control<Wpf.ComboBox>("OverlayEditorProfile");
+        string? OptionName(object item) => (string?)item.GetType().GetProperty("Name")!.GetValue(item);
+        void Select(string name) => editor.SelectedItem = editor.Items.Cast<object>().Single(item => OptionName(item) == name);
+        void SaveWithDialog(Action<Window> action)
+        {
+            bool seen = false;
+            Exception? failure = null;
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+            timer.Tick += (_, _) =>
+            {
+                var dialog = PresentationSource.CurrentSources.Cast<PresentationSource>().OfType<HwndSource>()
+                    .Select(source => source.RootVisual).OfType<Window>()
+                    .FirstOrDefault(candidate => candidate.GetType().Name == "VisualProfileSaveWindow");
+                if (dialog == null) return;
+                timer.Stop();
+                seen = true;
+                try { action(dialog); }
+                catch (Exception ex) { failure = ex; dialog.Close(); }
+            };
+            timer.Start();
+            try { Click("SaveOverlayProfile"); }
+            finally { timer.Stop(); }
+            if (failure != null) throw failure;
+            Check(seen, "Saving an existing changed profile did not ask for a decision");
+        }
+        var settings = legacy.GetType().GetField("settings", flags)!;
+        var path = legacy.GetType().GetField("startupSettingsPath", flags)!;
+        object original = settings.GetValue(legacy)!;
+        object originalPath = path.GetValue(legacy)!;
+        string directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"heimdall-overlay-{Guid.NewGuid():N}");
+        System.IO.Directory.CreateDirectory(directory);
+        string file = System.IO.Path.Combine(directory, "settings.json");
+        try
+        {
+            path.SetValue(legacy, file);
+            general.GetType().GetMethod("SetValues", flags)!.Invoke(general, [original, false]);
+            ((Wpf.RadioButton)window.FindName("VisualNav")).IsChecked = true;
+            Check(panel.Visibility == Visibility.Visible && general.Visibility == Visibility.Collapsed &&
+                  (bool)legacy.GetType().GetField("settingsOpen", flags)!.GetValue(legacy)!,
+                "Visual Settings navigation did not keep cursor control paused");
+            ((Wpf.RadioButton)window.FindName("SettingsNav")).IsChecked = true;
+            Check(panel.Visibility == Visibility.Collapsed && general.Visibility == Visibility.Visible,
+                "General and Visual Settings are not separate pages");
+            ((Wpf.TextBox)general.FindName("TrackingTimeout")).Text = "900";
+            ((Wpf.RadioButton)window.FindName("VisualNav")).IsChecked = true;
+            panel.GetType().GetMethod("RefreshProfiles", flags, null, Type.EmptyTypes, null)!.Invoke(panel, null);
+            window.GetType().GetMethod("RefreshOverlayProfiles", flags)!.Invoke(window, null);
+            Check(editor.Items.Cast<object>().Select(OptionName).SequenceEqual(new[] { "Current", "Gold", "Beam", "Teal" }),
+                "Overlay presets or migrated current profile are missing");
+            Click("NewOverlayProfile");
+            Control<Wpf.TextBox>("OverlayProfileName").Text = "Gold";
+            Click("SaveOverlayProfile");
+            Check(Control<Wpf.TextBlock>("OverlayMessage").Text.Contains("already exists") && !System.IO.File.Exists(file),
+                "Duplicate new profile was accepted");
+            Control<Wpf.TextBox>("OverlayProfileName").Text = "Neon";
+            Control<Wpf.Slider>("OverlayBorder").Value = 7;
+            Control<Wpf.Slider>("OverlayOpacity").Value = 50;
+            Control<Wpf.Slider>("OverlayRadius").Value = 20;
+            var preview = Control<Wpf.Border>("OverlayPreview");
+            var brush = (LinearGradientBrush)preview.BorderBrush;
+            Check(preview.BorderThickness.Left == 7 && preview.CornerRadius.TopLeft == 20 &&
+                  brush.GradientStops[0].Color.A == 128 && Control<Wpf.TextBlock>("OverlayOpacityLabel").Text.Contains("50%"),
+                "Overlay preview did not reflect the slider values");
+            Click("SaveOverlayProfile");
+            Check(System.IO.File.Exists(file) && editor.Items.Cast<object>().Any(item => OptionName(item) == "Neon") &&
+                  (int)settings.GetValue(legacy)!.GetType().GetProperty("TrackingTimeoutMs")!.GetValue(settings.GetValue(legacy))! != 900 &&
+                  (int)Values().GetType().GetProperty("TrackingTimeoutMs")!.GetValue(Values())! == 900,
+                "First save failed or applied the unrelated General Settings draft");
+            var active = (Wpf.ComboBox)window.FindName("ActiveOverlayProfile");
+            active.SelectedItem = "Neon";
+            Check((string)active.SelectedItem == "Neon",
+                "Game Bridge profile selection was not saved");
+            var store = typeof(MainWindow).Assembly.GetType("EyeTrackerMouse.SettingsStore")!;
+            var persisted = store.GetMethod("Load")!.Invoke(null, [file])!;
+            Check(Equals(persisted, settings.GetValue(legacy)), "Selected profile did not persist the active settings");
+            Control<Wpf.Slider>("OverlayBorder").Value = 8;
+            Select("Gold");
+            Select("Neon");
+            Check(Control<Wpf.Slider>("OverlayBorder").Value == 8,
+                "Switching visual profiles lost an unsaved draft");
+            SaveWithDialog(dialog => dialog.Close());
+            Check(Equals(persisted, settings.GetValue(legacy)) && Control<Wpf.Slider>("OverlayBorder").Value == 8,
+                "Cancelling changed the saved profile or lost the draft");
+            SaveWithDialog(dialog =>
+            {
+                var name = (Wpf.TextBox)dialog.FindName("NewProfileName");
+                var saveAs = (Wpf.Button)dialog.FindName("SaveAsNewProfile");
+                saveAs.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+                Check(!string.IsNullOrEmpty(((Wpf.TextBlock)dialog.FindName("NameError")).Text),
+                    "Save as new accepted an empty name");
+                name.Text = "neon";
+                saveAs.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+                Check(((Wpf.TextBlock)dialog.FindName("NameError")).Text.Contains("already exists"),
+                    "Save as new accepted a duplicate name");
+                name.Text = "Neon 2";
+                saveAs.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+            });
+            Check(editor.Items.Cast<object>().Any(item => OptionName(item) == "Neon 2") &&
+                  (string)active.SelectedItem == "Neon" &&
+                  (int)settings.GetValue(legacy)!.GetType().GetProperty("SelectionBorderWidth")!.GetValue(settings.GetValue(legacy))! == 7,
+                "Save as new overwrote or switched the active profile");
+            Select("Neon");
+            Control<Wpf.Slider>("OverlayBorder").Value = 9;
+            SaveWithDialog(dialog => ((Wpf.Button)dialog.FindName("OverwriteProfile"))
+                .RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent)));
+            persisted = store.GetMethod("Load")!.Invoke(null, [file])!;
+            Check((int)persisted.GetType().GetProperty("SelectionBorderWidth")!.GetValue(persisted)! == 9 &&
+                  Equals(persisted, settings.GetValue(legacy)),
+                "Overwriting the active profile did not immediately update and persist the overlay");
+            var recording = legacy.GetType().GetField("startingRecording", flags)!;
+            recording.SetValue(legacy, true);
+            active.SelectedItem = "Beam";
+            Check((string)active.SelectedItem == "Neon" &&
+                  ((Wpf.TextBlock)window.FindName("ActiveOverlayMessage")).Text.Contains("Stop the recording") &&
+                  Equals(persisted, settings.GetValue(legacy)),
+                "Recording did not roll back profile selection with a visible error");
+            Click("NewOverlayProfile");
+            Control<Wpf.TextBox>("OverlayProfileName").Text = "Failed";
+            Click("SaveOverlayProfile");
+            Check(Control<Wpf.TextBlock>("OverlayMessage").Text.Contains("Stop the recording") &&
+                  Equals(persisted, settings.GetValue(legacy)),
+                "Recording did not block visual profile saving");
+            recording.SetValue(legacy, false);
+            path.SetValue(legacy, System.IO.Path.Combine(file, "settings.json"));
+            active.SelectedItem = "Teal";
+            Check((string)active.SelectedItem == "Neon" &&
+                  ((Wpf.TextBlock)window.FindName("ActiveOverlayMessage")).Text.Contains("Could not save settings") &&
+                  Equals(persisted, settings.GetValue(legacy)),
+                "Save failure did not roll back profile selection with a visible error");
+            Click("SaveOverlayProfile");
+            Check(Control<Wpf.TextBlock>("OverlayMessage").Text.Contains("Could not save settings") &&
+                  Equals(persisted, settings.GetValue(legacy)), "Visual save failure lost the draft or changed settings");
+            path.SetValue(legacy, file);
+            Select("Neon");
+            Click("DeleteOverlayProfile");
+            Check(Control<Wpf.TextBlock>("OverlayMessage").Text.Contains("another active profile"),
+                "The active profile could be deleted");
+            Select("Neon 2");
+            Click("DeleteOverlayProfile");
+            Click("ConfirmDeleteOverlayProfile");
+            Check(!editor.Items.Cast<object>().Any(item => OptionName(item) == "Neon 2"),
+                "Confirmed deletion did not remove the saved profile");
+            persisted = settings.GetValue(legacy)!;
+            general.GetType().GetMethod("SetValues", flags)!.Invoke(general, [persisted, true]);
+            active.SelectedItem = "Teal";
+            try { Values(); throw new Exception("Stale imported visual profiles were accepted"); }
+            catch (TargetInvocationException ex) when (ex.InnerException is System.IO.InvalidDataException error &&
+                                                       error.Message.Contains("Visual profiles changed")) { }
+        }
+        finally
+        {
+            path.SetValue(legacy, originalPath);
+            settings.SetValue(legacy, original);
+            general.GetType().GetMethod("SetValues", flags)!.Invoke(general, [original, false]);
+            panel.GetType().GetMethod("RefreshProfiles", flags, null, Type.EmptyTypes, null)!.Invoke(panel, null);
+            window.GetType().GetMethod("RefreshOverlayProfiles", flags)!.Invoke(window, null);
+            if (System.IO.File.Exists(file)) System.IO.File.Delete(file);
+            System.IO.Directory.Delete(directory);
+        }
+    }
+
+    private static void TestCorrectionPreviewLayout(MainWindow window)
+    {
+        using var source = new HwndSource(new HwndSourceParameters("Correction preview layout test")
+        {
+            Width = 1000,
+            Height = 700,
+            WindowStyle = unchecked((int)0x80000000)
+        });
+        var page = (Wpf.ScrollViewer)window.FindName("CorrectionPage");
+        var parent = (Wpf.Grid)page.Parent;
+        parent.Children.Remove(page);
+        source.RootVisual = page;
+        void Pump()
+        {
+            var frame = new DispatcherFrame();
+            page.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => frame.Continue = false));
+            Dispatcher.PushFrame(frame);
+        }
+        Pump();
+        var calibrated = (WpfGazeCorrectionView)window.FindName("CalibratedPreviewHost");
+        if (Math.Abs(calibrated.ActualWidth - 640) > 1 || Math.Abs(calibrated.ActualHeight - 380) > 1 ||
+            Ancestor<Wpf.ScrollContentPresenter>(calibrated) == null)
+            throw new Exception("WPF calibration preview has an incorrect size or scroll parent");
+        page.ScrollToEnd();
+        Pump();
+        page.LayoutTransform = new ScaleTransform(1.25, 1.25);
+        page.ScrollToTop();
+        Pump();
+        page.LayoutTransform = Transform.Identity;
+        page.Width = 550;
+        Pump();
+        if (calibrated.ActualWidth >= 640 || calibrated.ActualWidth < 300)
+            throw new Exception("Calibration preview did not resize with the page");
+        page.Width = double.NaN;
+        ((Wpf.RadioButton)window.FindName("ManualCorrection")).IsChecked = true;
+        page.ScrollToTop();
+        Pump();
+        foreach (string name in new[] { "ManualXPreviewHost", "ManualYPreviewHost" })
+        {
+            var preview = (WpfGazeCorrectionView)window.FindName(name);
+            if (Math.Abs(preview.ActualWidth - 420) > 1 || Math.Abs(preview.ActualHeight - 280) > 1)
+                throw new Exception($"WPF manual preview {name} has an incorrect size");
+            var bitmap = new RenderTargetBitmap(420, 280, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(preview);
+            byte[] pixels = new byte[420 * 280 * 4];
+            bitmap.CopyPixels(pixels, 420 * 4, 0);
+            int coloured = 0;
+            for (int i = 0; i < pixels.Length; i += 4)
+                if (pixels[i + 2] > 170 && pixels[i + 1] > 100 && pixels[i] < 130) coloured++;
+            if (coloured < 30) throw new Exception($"WPF manual preview {name} did not render its curve");
+        }
+        source.RootVisual = null;
+        parent.Children.Add(page);
+    }
+
+    private static void TestCorrection(MainWindow window, Forms.Form legacy)
+    {
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        T Field<T>(string name) where T : class => (T)legacy.GetType().GetField(name, flags)!.GetValue(legacy)!;
+        T Control<T>(string name) where T : class => (T)window.FindName(name);
+        void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+
+        Control<Wpf.RadioButton>("CorrectionNav").IsChecked = true;
+        Check(Control<Wpf.ScrollViewer>("CorrectionPage").Visibility == Visibility.Visible &&
+              Control<System.Windows.Forms.Integration.WindowsFormsHost>("LegacyHost").Visibility == Visibility.Hidden &&
+              (bool)legacy.GetType().GetField("settingsOpen", flags)!.GetValue(legacy)!,
+            "Correction navigation did not keep configuration safety active");
+        Check(Control<WpfGazeCorrectionView>("CalibratedPreviewHost") != null &&
+              Control<WpfGazeCorrectionView>("ManualXPreviewHost") != null &&
+              Control<WpfGazeCorrectionView>("ManualYPreviewHost") != null,
+            "Correction previews are not native WPF controls");
+
+        var strengthX = Control<Wpf.Slider>("StrengthXSlider");
+        strengthX.ApplyTemplate();
+        Check(strengthX.Template.FindName("PART_Track", strengthX) is WpfPrimitives.Track { Orientation: Wpf.Orientation.Horizontal },
+            "Correction slider track is not horizontal");
+        var sliderTrack = (WpfPrimitives.Track)strengthX.Template.FindName("PART_Track", strengthX);
+        strengthX.Value = 0;
+        strengthX.Measure(new System.Windows.Size(400, 24));
+        strengthX.Arrange(new Rect(0, 0, 400, 24));
+        strengthX.UpdateLayout();
+        double start = sliderTrack.Thumb.TranslatePoint(new System.Windows.Point(), strengthX).X;
+        strengthX.Value = 100;
+        strengthX.UpdateLayout();
+        Check(sliderTrack.Thumb.TranslatePoint(new System.Windows.Point(), strengthX).X > start,
+            "Correction slider thumb did not move with its value");
+        strengthX.Value = 42;
+        Check(Field<Forms.TrackBar>("strengthX").Value == 42 &&
+              Control<Wpf.TextBlock>("StrengthXLabel").Text.Contains("42%") &&
+              sliderTrack.Value == 42,
+            "WPF calibration strength did not update the correction draft");
+        Field<Forms.TrackBar>("strengthY").Value = 73;
+        Check(Control<Wpf.Slider>("StrengthYSlider").Value == 73,
+            "Correction strength changes did not update WPF");
+        var manual = Control<Wpf.RadioButton>("ManualCorrection");
+        manual.IsChecked = true;
+        Check(Field<Forms.RadioButton>("manualMode").Checked && manual.IsChecked == true &&
+              Control<Wpf.Border>("ManualCorrectionCard").Visibility == Visibility.Visible &&
+              Control<Wpf.Border>("CalibratedCorrectionCard").Visibility == Visibility.Collapsed,
+            "Switching to manual curves did not update both interfaces");
+        Control<Wpf.Slider>("ExpoXSlider").Value = 37;
+        Field<Forms.TrackBar>("expoY").Value = 61;
+        Check(Field<Forms.TrackBar>("expoX").Value == 37 && Control<Wpf.Slider>("ExpoYSlider").Value == 61,
+            "Manual expo values did not synchronize");
+        var curve = Field<Forms.Control>("manualXPreview");
+        var wpfCurve = Control<WpfGazeCorrectionView>("ManualXPreviewHost");
+        wpfCurve.Measure(new System.Windows.Size(420, 280));
+        wpfCurve.Arrange(new Rect(0, 0, 420, 280));
+        var beginDrag = wpfCurve.GetType().GetMethod("BeginDrag", flags)!;
+        var dragTo = wpfCurve.GetType().GetMethod("DragTo", flags)!;
+        Check((bool)beginDrag.Invoke(wpfCurve, [new System.Windows.Point(48, 225)])!,
+            "WPF curve handle did not start dragging");
+        dragTo.Invoke(wpfCurve, [new System.Windows.Point(48, 127.5)]);
+        Check((int)curve.GetType().GetProperty("LeftGainPercent")!.GetValue(curve)! == 150,
+            "WPF curve dragging did not update the backend draft");
+        Check((bool)beginDrag.Invoke(wpfCurve, [new System.Windows.Point(400, 225)])!,
+            "WPF right curve handle did not start dragging");
+        dragTo.Invoke(wpfCurve, [new System.Windows.Point(400, 0)]);
+        Check((int)curve.GetType().GetProperty("RightGainPercent")!.GetValue(curve)! == 200,
+            "WPF right curve handle did not clamp the backend draft");
+        curve.GetType().GetMethod("SetCurve")!.Invoke(curve, [125, 140, 37]);
+        legacy.GetType().GetMethod("RefreshCorrectionPreview", flags)!.Invoke(legacy, null);
+        Check(Control<Wpf.TextBlock>("ExpoXLabel").Text.Contains(1.25.ToString("F2")) &&
+              Control<Wpf.TextBlock>("ExpoXLabel").Text.Contains(1.40.ToString("F2")),
+            "Manual curve changes did not update the WPF label");
+        Control<Wpf.Button>("ClearCorrectionButton").RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+        Check(Field<Forms.TrackBar>("expoX").Value == 0 && Field<Forms.TrackBar>("expoY").Value == 0 &&
+              (int)curve.GetType().GetProperty("LeftGainPercent")!.GetValue(curve)! == 100,
+            "Clearing manual curves did not reset the draft");
+        var settings = legacy.GetType().GetField("settings", flags)!.GetValue(legacy)!;
+        Check(settings.GetType().GetProperty("CorrectionMode")!.GetValue(settings)!.ToString() == "Calibrated",
+            "Editing a correction draft unexpectedly applied it");
+        Field<Forms.RadioButton>("calibratedMode").Checked = true;
+        Check(Control<Wpf.RadioButton>("CalibratedCorrection").IsChecked == true &&
+              Control<Wpf.Border>("CalibratedCorrectionCard").Visibility == Visibility.Visible,
+            "Backend mode changes did not update WPF");
+        Control<Wpf.Button>("ClearCorrectionButton").RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+        Check((bool)legacy.GetType().GetField("calibrationDraftChanged", flags)!.GetValue(legacy)! &&
+              ReferenceEquals(settings, legacy.GetType().GetField("settings", flags)!.GetValue(legacy)),
+            "Clearing calibration must remain an unapplied draft");
+    }
+
+    private static void TestComboTemplate(MainWindow window)
+    {
+        using var source = new HwndSource(new HwndSourceParameters("Recorder control test")
+        {
+            Width = 320,
+            Height = 200,
+            WindowStyle = unchecked((int)0x80000000)
+        });
+        var combo = new Wpf.ComboBox
+        {
+            Style = (Style)window.FindResource("DarkCombo"),
+            ItemContainerStyle = ((Wpf.ComboBox)window.FindName("DriftVariant")).ItemContainerStyle,
+            ItemsSource = new[] { new ComboOption("First"), new ComboOption("Second") },
+            DisplayMemberPath = "Label",
+            SelectedIndex = 0,
+            Width = 250
+        };
+        source.RootVisual = new Wpf.StackPanel { Children = { combo } };
+        var frame = new DispatcherFrame();
+        combo.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => frame.Continue = false));
+        Dispatcher.PushFrame(frame);
+        combo.ApplyTemplate();
+        if (combo.Template.FindName("PART_Popup", combo) is not WpfPrimitives.Popup popup ||
+            combo.Template.FindName("Toggle", combo) is not WpfPrimitives.ToggleButton toggle)
+            throw new Exception("Recorder dropdown is missing its interactive template parts");
+        toggle.IsChecked = true;
+        if (!combo.IsDropDownOpen)
+            throw new Exception("Recorder dropdown button did not open the list");
+        toggle.IsChecked = false;
+        var peer = new ComboBoxAutomationPeer(combo);
+        var expand = (IExpandCollapseProvider)peer.GetPattern(PatternInterface.ExpandCollapse);
+        expand.Expand();
+        if (!combo.IsDropDownOpen)
+            throw new Exception("Recorder dropdown did not open");
+        var popupFrame = new DispatcherFrame();
+        combo.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => popupFrame.Continue = false));
+        Dispatcher.PushFrame(popupFrame);
+        if (popup.Child is null || !Descendants(popup.Child).OfType<Wpf.TextBlock>().Any(text => text.Text == "Second"))
+            throw new Exception("Recorder dropdown did not render option labels");
+        var optionPeer = peer.GetChildren()?.FirstOrDefault(child => child.GetName() == "Second");
+        if (optionPeer?.GetPattern(PatternInterface.SelectionItem) is not ISelectionItemProvider select)
+            throw new Exception("Recorder dropdown option is not accessible");
+        select.Select();
+        combo.UpdateLayout();
+        if (combo.SelectedItem is not ComboOption { Label: "Second" } ||
+            !Descendants(combo).OfType<Wpf.TextBlock>().Any(text => text.Text == "Second"))
+            throw new Exception("Recorder dropdown did not change selection");
+        expand.Collapse();
+        if (combo.IsDropDownOpen)
+            throw new Exception("Recorder dropdown did not close");
+        source.RootVisual = null;
+    }
+
+    private sealed record ComboOption(string Label);
+
+    private static void TestBridge(MainWindow window, Forms.Form legacy)
+    {
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var view = (Forms.Control)legacy.GetType().GetField("gameBridgeView", flags)!.GetValue(legacy)!;
+        var type = view.GetType();
+        var bridgeType = typeof(MainWindow).Assembly.GetType("EyeTrackerMouse.GameBridge")!;
+        var bridge = Activator.CreateInstance(bridgeType, [0])!;
+        type.GetField("bridge", flags)!.SetValue(view, bridge);
+        int port = (int)bridgeType.GetProperty("Port")!.GetValue(bridge)!;
+        using var sender = new UdpClient();
+        void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+        void Send(string json, long expected)
+        {
+            byte[] data = Encoding.UTF8.GetBytes(json);
+            sender.Send(data, data.Length, new IPEndPoint(IPAddress.Loopback, port));
+            Check(SpinWait.SpinUntil(() =>
+            {
+                var state = bridgeType.GetProperty("State")!.GetValue(bridge)!;
+                return (long)state.GetType().GetProperty("Snapshots")!.GetValue(state)! == expected;
+            }, 3000), "Game snapshot was not received");
+        }
+        void Refresh()
+        {
+            type.GetField("nextDiagnosticsUpdate", flags)!.SetValue(view, 0L);
+            type.GetMethod("RefreshState", flags)!.Invoke(view, null);
+        }
+
+        var nav = (Wpf.RadioButton)window.FindName("GameNav");
+        nav.IsChecked = true;
+        var profiles = (Wpf.ComboBox)window.FindName("GameProfile");
+        var message = (Wpf.TextBlock)window.FindName("GameProfileMessage");
+        Check(profiles.IsEnabled && profiles.Items.Count == 1 &&
+              profiles.SelectedItem is Wpf.ComboBoxItem { Content: "Slay the Spire 2" } &&
+              Equals(profiles.SelectionBoxItem, "Slay the Spire 2"),
+            "The supported game is not selected in the profile dropdown");
+        object selectedProfile = profiles.SelectedItem;
+        foreach (var (name, action) in new[] { ("AddGameProfileButton", "Adding"), ("DeleteGameProfileButton", "Deleting") })
+        {
+            var button = (Wpf.Button)window.FindName(name);
+            Check(button.IsEnabled, $"{action} profile preview is not clickable");
+            button.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+            Check(message.Text.Contains(action) && message.Text.Contains("not implemented") &&
+                  profiles.Items.Count == 1 && ReferenceEquals(profiles.SelectedItem, selectedProfile) &&
+                  ReferenceEquals(type.GetField("bridge", flags)!.GetValue(view), bridge),
+                $"{action} profile preview changed the profile or game bridge");
+        }
+        var list = (Wpf.ListView)window.FindName("DiagnosticList");
+        Check(list.Visibility == Visibility.Collapsed && list.Items.Count == 0, "Game list should start hidden");
+        Send("""{"k":"ui","screen":"combat","win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1},"nodes":[{"id":"card_3","cls":"Card","rect":[640,720,180,260],"z":12,"enabled":true,"hovered":false,"flags":{"playable":true}}]}""", 1);
+        Refresh();
+        Check(list.Items.Count == 0, "Hidden game list should not be populated");
+        var toggle = (Wpf.Button)window.FindName("DiagnosticsButton");
+        toggle.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+        Check(list.Visibility == Visibility.Visible && list.Items.Count == 1, "Game list did not show latest snapshot");
+        TestListLayout(list);
+        object row = list.Items[0];
+        list.SelectedItem = row;
+        int changedProperties = 0;
+        ((INotifyPropertyChanged)row).PropertyChanged += (_, _) => changedProperties++;
+        var rect = TypeDescriptor.GetProperties(row)["Rectangle"]!;
+        Check((string)rect.GetValue(row)! == "640, 720, 180, 260", "Initial game row is incorrect");
+        Send("""{"k":"ui","screen":"combat","win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1},"nodes":[{"id":"card_3","cls":"Card","rect":[650,720,180,260],"z":12,"enabled":true,"hovered":false,"flags":{"playable":false}}]}""", 2);
+        Refresh();
+        Check(ReferenceEquals(row, list.Items[0]) && ReferenceEquals(row, list.SelectedItem) &&
+              (string)rect.GetValue(row)! == "650, 720, 180, 260" && changedProperties == 2,
+            "Game row was replaced or not updated in place");
+        Send("""{"k":"ui","screen":"combat","win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1},"nodes":[{"id":"card_3","cls":"Card","rect":[650,720,180,260],"z":12,"enabled":true,"hovered":false,"flags":{"playable":false}},{"id":"end","cls":"Button","rect":[800,700,50,50],"z":13,"enabled":true,"hovered":false}]}""", 3);
+        Refresh();
+        Check(list.Items.Count == 2 && ReferenceEquals(row, list.Items[0]) && changedProperties == 2,
+            "Adding a target reset an unchanged row");
+        Send("""{"k":"ui","screen":"combat","win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1},"nodes":[{"id":"card_3","cls":"Card","rect":[650,720,180,260],"z":12,"enabled":true,"hovered":false,"flags":{"playable":false}}]}""", 4);
+        Refresh();
+        Check(list.Items.Count == 1 && ReferenceEquals(row, list.Items[0]) && ReferenceEquals(row, list.SelectedItem),
+            "Removing a target reset an unchanged row");
+        IntPtr handle = view.Handle;
+        ((Wpf.RadioButton)window.FindName("StatusNav")).IsChecked = true;
+        nav.IsChecked = true;
+        Check(view.IsHandleCreated && view.Handle == handle && ReferenceEquals(row, list.SelectedItem) &&
+              ReferenceEquals(profiles.SelectedItem, selectedProfile),
+            "Navigation recreated the game bridge message handle or lost list selection");
+        type.GetMethod("SetRecording")!.Invoke(view, [true]);
+        Check(!((Wpf.Button)window.FindName("BridgeListenerButton")).IsEnabled &&
+              !((Wpf.Button)window.FindName("BridgeClickButton")).IsEnabled,
+            "Passive recording did not disable bridge actions");
+        type.GetMethod("SetRecording")!.Invoke(view, [false]);
+        Check(!((Wpf.Button)window.FindName("BridgeClickButton")).IsEnabled,
+            "Target clicks must remain opt-in after recording");
+        toggle.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+        Check(list.Visibility == Visibility.Collapsed, "Game list did not hide");
+    }
+
+    private static void TestListLayout(Wpf.ListView list)
+    {
+        list.Measure(new System.Windows.Size(400, 320));
+        list.Arrange(new Rect(0, 0, 400, 320));
+        list.UpdateLayout();
+        var visuals = Descendants(list).ToArray();
+        var header = visuals.OfType<Wpf.GridViewColumnHeader>().FirstOrDefault(h => Equals(h.Content, "ID"));
+        if (header is null)
+            throw new Exception("Styled game list did not render column headers");
+        header.ApplyTemplate();
+        if (header.Template.FindName("PART_HeaderGripper", header) is not WpfPrimitives.Thumb)
+            throw new Exception("Styled game list header cannot be resized");
+        if (!visuals.OfType<Wpf.GridViewRowPresenter>().Any())
+            throw new Exception("Styled game list did not render its row");
+        var item = visuals.OfType<Wpf.ListViewItem>().First();
+        item.ApplyTemplate();
+        var rowSurface = (Wpf.Border)item.Template.FindName("Row", item);
+        var rowOutline = (Wpf.Border)item.Template.FindName("FocusOutline", item);
+        var rowFocus = item.Template.Triggers.OfType<Trigger>()
+            .Single(t => t.Property == UIElement.IsKeyboardFocusedProperty && Equals(t.Value, true));
+        if (rowOutline.Opacity != 0 || rowOutline.IsHitTestVisible ||
+            !rowFocus.Setters.OfType<Setter>().Any(s => s.TargetName == "FocusOutline" &&
+                s.Property == UIElement.OpacityProperty && Equals(s.Value, 1d)))
+            throw new Exception("List row focus outline is missing or not connected to the focus state");
+        var rowSize = item.RenderSize;
+        var rowContentPosition = rowSurface.Child.TransformToAncestor(item).Transform(new System.Windows.Point());
+        rowOutline.Opacity = 1;
+        list.UpdateLayout();
+        if (item.RenderSize != rowSize ||
+            rowSurface.Child.TransformToAncestor(item).Transform(new System.Windows.Point()) != rowContentPosition)
+            throw new Exception("List row focus outline changed its layout");
+        rowOutline.ClearValue(UIElement.OpacityProperty);
+        var scroll = visuals.OfType<Wpf.ScrollViewer>().First();
+        if (scroll.ScrollableWidth <= 0)
+            throw new Exception("Styled game list did not expose horizontal scrolling");
+        scroll.ScrollToHorizontalOffset(100);
+        scroll.UpdateLayout();
+        if (scroll.HorizontalOffset <= 0)
+            throw new Exception("Styled game list did not scroll");
+        var bar = visuals.OfType<WpfPrimitives.ScrollBar>()
+            .First(s => s.Orientation == Wpf.Orientation.Horizontal);
+        bar.ApplyTemplate();
+        if (bar.Template.FindName("PART_Track", bar) is not WpfPrimitives.Track track ||
+            track.Thumb is null ||
+            track.IncreaseRepeatButton.Command != WpfPrimitives.ScrollBar.PageRightCommand)
+            throw new Exception("Styled horizontal scrollbar is missing its track or commands");
+        var rows = (System.Collections.IList)list.ItemsSource;
+        int originalCount = rows.Count;
+        for (int i = 0; i < 20; i++) rows.Add(rows[0]);
+        list.Height = 150;
+        list.Measure(new System.Windows.Size(400, 150));
+        list.Arrange(new Rect(0, 0, 400, 150));
+        list.UpdateLayout();
+        if (scroll.ScrollableHeight <= 0)
+            throw new Exception("Styled game list did not expose vertical scrolling");
+        scroll.ScrollToVerticalOffset(1);
+        scroll.UpdateLayout();
+        if (scroll.VerticalOffset <= 0)
+            throw new Exception("Styled game list did not scroll vertically");
+        var verticalBar = Descendants(list).OfType<WpfPrimitives.ScrollBar>()
+            .First(s => s.Orientation == Wpf.Orientation.Vertical);
+        verticalBar.ApplyTemplate();
+        if (verticalBar.Template.FindName("PART_Track", verticalBar) is not WpfPrimitives.Track verticalTrack ||
+            verticalTrack.Thumb is null ||
+            verticalTrack.IncreaseRepeatButton.Command != WpfPrimitives.ScrollBar.PageDownCommand)
+            throw new Exception("Styled vertical scrollbar is missing its track or commands");
+        while (rows.Count > originalCount) rows.RemoveAt(rows.Count - 1);
+        list.Height = 320;
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            yield return child;
+            foreach (var descendant in Descendants(child)) yield return descendant;
+        }
+    }
+
+    private static T? Ancestor<T>(DependencyObject child) where T : DependencyObject
+    {
+        while ((child = VisualTreeHelper.GetParent(child)) != null)
+            if (child is T result) return result;
+        return null;
+    }
+
+}

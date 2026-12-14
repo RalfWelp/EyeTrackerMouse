@@ -88,10 +88,10 @@ und Zusatzprodukte gelten gegebenenfalls separate Bedingungen. Die
 Beam-SDK- und Spiel-Lizenzen bleiben unabhängig von der UI-Wahl bestehen.
 
 **Entscheidung:** WPF für die neue Oberfläche. Ein separater UI-Entwurf dient
-zunächst zur Abstimmung; die bestehende WinForms-App bleibt bis zum Umbau
-unverändert. Migration und Integration von Windows-Eingabe und Overlays müssen
-gesondert geplant und getestet werden; weitere Abhängigkeiten bedürfen
-weiterhin einer gesonderten Entscheidung.
+zur Abstimmung. Die WPF-Hülle mit sechs WPF-Seiten und eingebettetem
+WinForms-Backend startet standardmäßig; das bisherige Fenster bleibt über
+`dotnet run -- --winforms` erreichbar. Windows-Eingabe und Overlays müssen
+in der WPF-Hülle mit Tracker und Spiel geprüft werden.
 
 ##### Piktogramme
 
@@ -100,12 +100,12 @@ weiterhin einer gesonderten Entscheidung.
 | [Lucide](https://lucide.dev/icons/) | Einheitliche Linien-Icons; Empfehlung für den Entwurf | [ISC](https://lucide.dev/license); einige von Feather abgeleitete Icons zusätzlich mit MIT-Hinweis. Copyright- und Lizenztexte bei Übernahme beilegen. |
 | [Material Symbols](https://fonts.google.com/icons) | Umfangreiche Symbolsammlung | [Apache 2.0](https://github.com/google/material-design-icons/blob/master/LICENSE); Hinweise und Bedingungen bei Übernahme prüfen und beilegen. |
 
-Im separaten WPF-Entwurf werden Lucide-Icons über
+Im separaten WPF-Entwurf und der optionalen WPF-Hülle werden Lucide-Icons über
 [MahApps.Metro.IconPacks.Lucide 6.2.1](https://www.nuget.org/packages/MahApps.Metro.IconPacks.Lucide/6.2.1)
 verwendet; das Paket ist MIT-lizenziert. Für die Lucide-Icons gelten die oben
-verlinkten Lizenzbedingungen. Vor einer Übernahme in die Anwendung sind die
-konkreten Lizenz- und Copyright-Hinweise für Paket und Icons beizulegen.
-Die bestehende Anwendung verwendet das Paket noch nicht.
+verlinkten Lizenzbedingungen. Die Lizenz- und Copyright-Hinweise stehen in
+[`THIRD_PARTY_NOTICES.txt`](../THIRD_PARTY_NOTICES.txt) und werden beim Build
+mitkopiert; ein vollständiges Release-Paket ist gesondert zu prüfen.
 
 ##### Navigations- und Layoutentwurf
 
@@ -115,7 +115,11 @@ Die Abbildung zeigt den separaten WPF-Demonstrator, Stand 13.12.2026.
 Seine Navigation wechselt zwischen Beispielseiten; Werte, Schalter und
 Aktionen sind nicht mit der Anwendung, Beam oder dem Spiel verbunden. Der
 Screenshot liegt im Projekt, der Quelltext des Demonstrators derzeit nur im
-Sitzungsordner. Die WPF-Migration ist damit noch nicht umgesetzt.
+Sitzungsordner. Die spätere WPF-Hülle ist funktional mit der Anwendung
+verbunden. Status, Gaze Recorder, Game Bridge, General Settings und Visual Settings
+sind WPF-Seiten; auch Gaze Correction und seine interaktiven Kurvenvorschauen
+verwenden WPF. Backend und einige Dialoge verwenden weiterhin WinForms. Die
+vollständige WPF-Migration steht noch aus.
 
 Der Entwurf verwendet unter anderem Hintergrund `#11141C`, Seitenleiste
 `#191E27`, Karten `#222832`, helle Schrift `#F3F4F7` und den goldgelben
@@ -123,8 +127,9 @@ Hauptakzent `#E8B94F`. Der aktive Menüpunkt und Warnhinweise verwenden
 abgestimmte hellere Goldtöne. Die Abbildung zeigt die Game-Bridge-Seite;
 die Illustrationen der übrigen Seiten folgen derselben Gestaltung.
 
-Für das Programmsymbol wurde ein separates Motiv mit Auge und Cursor
-vorgeschlagen; es ist noch nicht als Anwendungssymbol eingebunden.
+Das Auge-Cursor-Motiv verwendet den goldgelben Akzent und ist als Logo in der
+WPF-Navigation sowie als Symbol für Fenster, Taskleiste und ausführbare Datei
+eingebunden. Die ICO-Datei enthält mehrere Größen für unterschiedliche DPI.
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────┐
@@ -151,7 +156,7 @@ Festlegung auf eine neue UI-Sprache.
 |---|---|
 | **Übersicht** | Beam-Verbindung, Trackingzustand, Cursor aktiv/pausiert, Fehler und Pause/Aktivieren; Zugriff auf Kalibrierung. |
 | **Keybindings** | Pause, Klick links/rechts und Auswahlrotation mit Konfliktprüfung und verständlichen Hinweisen. Die Belegung für Rotation und Zielklicks ist derzeit fest; ihre Konfigurierbarkeit ist neu zu implementieren. |
-| **Game Bridge** | Spielprofil, Verbindungsstatus und Start/Stopp; Zugriff auf den Zielauswahltest. Zielklicks bleiben separat und ausdrücklich zu aktivieren. Vorerst gibt es nur Slay the Spire 2; eine echte Profilauswahl ist noch nicht implementiert. |
+| **Game Bridge** | Spielprofil, Verbindungsstatus und Start/Stopp; Zugriff auf den Zielauswahltest. Zielklicks bleiben separat und ausdrücklich zu aktivieren. Das Dropdown zeigt vorerst nur Slay the Spire 2; Hinzufügen und Löschen sind klickbare Platzhalter. Eine echte Profilverwaltung und der Wechsel zwischen Spielen sind noch nicht implementiert. |
 | **Visual** | Overlay-Vorschau sowie Farbe, Transparenz, Linienbreite und Breite des äußeren Verlaufs; bereits verfügbare Farbe, Deckkraft, Rahmenbreite und Eckenradius erhalten. |
 | **Developer** | Recorder und Replay-Hinweise, detaillierte Spielereignisse, Diagnose-Overlay, Filterparameter, manuelle Kurven und experimentelle Einstellungen. Funktionen bleiben erreichbar. |
 
@@ -189,6 +194,11 @@ Fehlende Übersetzungen dürfen nicht unbemerkt als vollständig gelten.
   etwa 10 px Breite.
 - [ ] Farbe, Transparenz, Linienbreite und Breite des Verlaufs konfigurierbar
   machen und eine Vorschau im UI-Konzept vorsehen.
+- [x] WPF: Overlay-Profile unter „Visual Settings“ mit Farben, Transparenz,
+  Rahmenbreite und Eckenradius bearbeiten und mit schematischer Live-Vorschau
+  darstellen. Ein eigener Speicherablauf unterscheidet neue Profile von Änderungen
+  an vorhandenen Profilen; das aktive Profil wird in der Game Bridge ausgewählt.
+  Die Breite des äußeren Verlaufs bleibt offen.
 - [ ] Darstellung und Einstellungen am Gaming-PC mit der tatsächlich
   verwendeten Auflösung und Skalierung manuell prüfen.
 
@@ -197,6 +207,46 @@ dem Zielsystem geprüft sind.
 
 #### F. Oberfläche umsetzen
 
+- [x] Optionale WPF-Hülle mit Seitenleiste und eingebetteter Bestandsoberfläche
+  erstellen; Startzustand, Navigation und geordnetes Schließen automatisiert
+  prüfen. Tracker, Spiel, Overlays und Schließen während einer Aufnahme müssen
+  zusätzlich manuell geprüft werden.
+- [x] Statusseite mit Trackingstatus, Bewegungsmodus und Cursorsteuerung nativ
+  in WPF darstellen und an die bestehenden Sicherheitsprüfungen anbinden.
+  Das Dashboard visualisiert SDK-Verbindung, frische Blickdaten, Cursorstatus,
+  Roh- und korrigierten Blickpunkt auf den virtuellen Desktop-Grenzen sowie
+  aktive Filter und Recovery; die vollständigen Einstellungsdetails bleiben
+  aufklappbar. Startzustand, Trackingverlust, Recovery, veraltete Daten und
+  Koordinatenabbildung sind isoliert geprüft; Bedienung und Live-Aktualisierung
+  mit einem aktiven Tracker bleiben zu prüfen.
+- [x] Gaze Recorder nativ darstellen und an den bestehenden Recorder samt
+  Sicherheitsprüfungen anbinden. Ordner, Optionen, Status und Sperrzustände
+  sind isoliert getestet; Aufnahme, Fehlerdialoge und Schließen während einer
+  Aufnahme mit Tracker und Spiel müssen noch praktisch geprüft werden.
+  Eingaben, Auswahl und Scrollleisten auf Status und Recorder sind im dunklen
+  Farbschema gestaltet. Fokusrahmen für Navigation, Buttons und Listeneinträge
+  verändern deren Layout nicht; dies ist isoliert getestet. Eine vollständige
+  visuelle Abnahme steht noch aus.
+- [x] Game Bridge nativ mit Piktogrammen und den bestehenden Sicherheitsprüfungen
+  anbinden. Die Elementliste ist zunächst ausgeblendet und per Schaltfläche
+  einblendbar; ihre Zeilen werden ohne vollständigen Neuaufbau aktualisiert.
+  Das Profil-Dropdown zeigt das vorhandene Spiel; Hinzufügen und Löschen sind
+  ausdrücklich gekennzeichnete Klickdummys ohne Profiländerung.
+  Liste und Scrollleisten folgen dem dunklen Design mit goldgelber Auswahl.
+  Listenaktualisierung und Sperren sind automatisiert geprüft; Darstellung,
+  Flackerfreiheit, Hotkeys und Overlays im echten Spiel bleiben zu prüfen.
+- [x] Gaze Correction mit WPF-Bedienelementen und interaktiven WPF-Vorschauen
+  integrieren. Entwürfe, Moduswechsel, Parameter,
+  Navigation, Pausenzustand sowie Vorschaugrößen und Scroll-Beschneidung sind
+  automatisiert geprüft. Kalibrierung,
+  Dialoge, Kurvenbedienung und Overlay mit Tracker sowie bei verschiedenen
+  Bildschirmgrößen und DPI-Skalierungen bleiben praktisch zu prüfen.
+- [x] General Settings in WPF nach Eingabe, Tracking, Filtern, Overlay und
+  Darstellung gruppieren. Profil-Roundtrip, Validierung, Entwürfe und die
+  Aufnahmesperre sind automatisiert geprüft. Die Overlay-Farbwahl verwendet
+  einen dunklen WPF-Dialog mit Farbfläche, RGB-Reglern und Hex-Eingabe;
+  Abbrechen verwirft die Auswahl. Dateidialoge sowie die
+  tatsächliche Übernahme mit Tracker und Hotkeys bleiben praktisch zu prüfen.
 - [ ] Bestehende Oberfläche vollständig nach WPF migrieren und die Titelleiste
   an das gewählte Schema anpassen; bestehende Windows-Funktionen und
   Sicherheitsmechanismen beibehalten.

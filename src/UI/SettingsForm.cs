@@ -38,6 +38,7 @@ internal sealed class SettingsForm : Form
     private int gradientEndRgb;
     private readonly Func<AppSettings, string?> apply;
     private AppSettings baseSettings;
+    private OverlayProfileSet? overlayProfileDraft;
 
     public SettingsForm(AppSettings settings, Func<AppSettings, string?> apply, bool embedded = false)
     {
@@ -151,6 +152,7 @@ internal sealed class SettingsForm : Form
 
     public void SetValues(AppSettings settings)
     {
+        overlayProfileDraft = settings.OverlayProfiles;
         key.SelectedItem = settings.PauseKey;
         control.Checked = settings.Control;
         alt.Checked = settings.Alt;
@@ -207,8 +209,9 @@ internal sealed class SettingsForm : Form
             DeadZoneThreshold = deadZoneThreshold.Value, DeadZoneFreezeStrength = deadZoneFreeze.Value,
             SelectionGradientStartRgb = gradientStartRgb, SelectionGradientEndRgb = gradientEndRgb,
             SelectionOpacityPercent = (int)overlayOpacity.Value, SelectionBorderWidth = (int)overlayBorder.Value,
-            SelectionCornerRadius = (int)overlayRadius.Value
+            SelectionCornerRadius = (int)overlayRadius.Value, OverlayProfiles = overlayProfileDraft
         };
+        result = result.SynchronizeActiveOverlay();
         result.Validate();
         return result;
     }
@@ -234,16 +237,21 @@ internal sealed class SettingsForm : Form
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         try
         {
-            string path = Path.GetFullPath(dialog.FileName);
-            if (string.Equals(path, Path.GetFullPath(SettingsStore.StartupPath), StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(path, Path.GetFullPath(CalibrationStore.StartupPath), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Use Apply to save startup data; choose another file for a profile.");
-            SettingsStore.Save(dialog.FileName, GetValues());
+            SaveProfile(dialog.FileName, GetValues());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
         {
             MessageBox.Show(this, $"Could not save configuration: {ex.Message}", "Configuration", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+    }
+
+    internal static void SaveProfile(string fileName, AppSettings values)
+    {
+        string path = Path.GetFullPath(fileName);
+        if (string.Equals(path, Path.GetFullPath(SettingsStore.StartupPath), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(path, Path.GetFullPath(CalibrationStore.StartupPath), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Use Apply to save startup data; choose another file for a profile.");
+        SettingsStore.Save(fileName, values);
     }
 
     private void ApplySettings()

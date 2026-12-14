@@ -21,6 +21,8 @@ internal sealed class GazeCorrectionView : Control
     public CalibrationModel? Calibration { get; set; }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public AppSettings Settings { get; set; } = AppSettings.CreateDefault();
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color CurveColor { get; set; } = Color.DodgerBlue;
     public int LeftGainPercent => leftGainPercent;
     public int RightGainPercent => rightGainPercent;
     public int Expo => expo;
@@ -82,7 +84,7 @@ internal sealed class GazeCorrectionView : Control
         var g = e.Graphics;
         using var frame = new Pen(ForeColor);
         using var neutral = new Pen(Color.Gray);
-        using var curve = new Pen(Color.DodgerBlue, 2);
+        using var curve = new Pen(CurveColor, 2);
         using var text = new SolidBrush(ForeColor);
         g.DrawRectangle(frame, Plot);
         if (Manual)
@@ -129,7 +131,7 @@ internal sealed class GazeCorrectionView : Control
             }
             Rectangle bounds = Calibration.ScreenBounds;
             using var arrow = new System.Drawing.Drawing2D.AdjustableArrowCap(3, 4);
-            using var grid = new Pen(Color.DodgerBlue);
+            using var grid = new Pen(CurveColor);
             curve.CustomEndCap = arrow;
             var correctedPoints = new PointF[9, 9];
             for (int row = 0; row <= 8; row++)

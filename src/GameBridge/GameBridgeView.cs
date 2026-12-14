@@ -13,15 +13,16 @@ internal sealed class GameBridgeView : UserControl
     private readonly Button overlayToggle = new() { Text = "Show test overlay", AutoSize = true, Enabled = false };
     private readonly Button selectionToggle = new() { Text = "Start gaze selection test", AutoSize = true, Enabled = false };
     private readonly Button clickToggle = new() { Text = "Enable target clicks (F17/F18)", AutoSize = true, Enabled = false };
+    private readonly Button diagnosticsToggle = new() { Text = "Show element list", AutoSize = true };
     private readonly Label status = new() { AutoSize = true };
     private readonly Label snapshotInfo = new() { AutoSize = true };
     private readonly Label clickInfo = new() { AutoSize = true };
     private readonly Label errorInfo = new() { AutoSize = true, MaximumSize = new Size(1000, 0) };
     private readonly Label selectionInfo = new() { AutoSize = true, MaximumSize = new Size(1000, 0) };
-    private readonly ListView nodes = new()
+    private readonly ListView nodes = new BufferedListView()
     {
         Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true,
-        GridLines = true, HideSelection = false
+        GridLines = true, HideSelection = false, Visible = false
     };
     private readonly System.Windows.Forms.Timer refreshTimer = new() { Interval = 25 };
     private readonly ConcurrentQueue<string> clickErrors = new();
@@ -36,6 +37,7 @@ internal sealed class GameBridgeView : UserControl
     private long nextDebugOverlayUpdate;
     private bool overlayRequested;
     private bool recording;
+    private bool diagnosticsVisible;
     private const int PreviousHotkey = 0x5401;
     private const int NextHotkey = 0x5402;
     private const int LeftClickHotkey = 0x5403;
@@ -57,6 +59,48 @@ internal sealed class GameBridgeView : UserControl
     public GameBridge? ActiveBridge => bridge;
     public bool SelectionRequested { get; private set; }
     public event Action? SelectionStarted;
+    internal event EventHandler? UiChanged;
+    internal event EventHandler? DiagnosticsChanged;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal IWin32Window? DialogOwner { get; set; }
+    internal string ListenerText => toggle.Text;
+    internal string OverlayText => overlayToggle.Text;
+    internal string SelectionText => selectionToggle.Text;
+    internal string ClickText => clickToggle.Text;
+    internal string ConnectionStatus => status.Text;
+    internal string SnapshotStatus => snapshotInfo.Text;
+    internal string ClickStatus => clickInfo.Text;
+    internal string ErrorStatus => errorInfo.Text;
+    internal string SelectionStatus => selectionInfo.Text;
+    internal bool ListenerAvailable => toggle.Enabled;
+    internal bool OverlayAvailable => overlayToggle.Enabled;
+    internal bool SelectionAvailable => selectionToggle.Enabled;
+    internal bool ClickAvailable => clickToggle.Enabled;
+    internal bool DiagnosticsVisible => diagnosticsVisible;
+    internal GameSnapshot? DiagnosticsSnapshot => displayedSnapshot;
+    internal void EnsureMessageHandle() => _ = Handle;
+    internal void ToggleListenerFromUi() { EnsureAvailable(toggle); ToggleListener(); }
+    internal void ToggleOverlayFromUi() { EnsureAvailable(overlayToggle); ToggleOverlay(); }
+    internal void ToggleSelectionFromUi() { EnsureAvailable(selectionToggle); ToggleSelection(); }
+    internal void ToggleClicksFromUi() { EnsureAvailable(clickToggle); ToggleClicks(); }
+
+    private static void EnsureAvailable(Button button)
+    {
+        if (!button.Enabled) throw new InvalidOperationException($"{button.Text} is unavailable.");
+    }
+
+    internal void SetDiagnosticsVisible(bool visible)
+    {
+        if (diagnosticsVisible == visible) return;
+        diagnosticsVisible = visible;
+        diagnosticsToggle.Text = visible ? "Hide element list" : "Show element list";
+        nodes.Visible = visible;
+        displayedSnapshot = null;
+        nextDiagnosticsUpdate = 0;
+        if (!visible) nodes.Items.Clear();
+        RefreshState();
+        DiagnosticsChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     public void SetOverlaySettings(AppSettings settings)
     {
@@ -115,9 +159,9 @@ internal sealed class GameBridgeView : UserControl
         Dock = DockStyle.Fill;
         var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, Padding = new Padding(16)
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 9, Padding = new Padding(16)
         };
-        for (int i = 0; i < 7; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for (int i = 0; i < 8; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.Controls.Add(new Label
         {
@@ -132,6 +176,7 @@ internal sealed class GameBridgeView : UserControl
         layout.Controls.Add(clickInfo);
         layout.Controls.Add(errorInfo);
         layout.Controls.Add(selectionInfo);
+        layout.Controls.Add(diagnosticsToggle);
         nodes.Columns.Add("ID", 240);
         nodes.Columns.Add("Type", 180);
         nodes.Columns.Add("Screen rectangle (x, y, w, h)", 240);
@@ -146,8 +191,15 @@ internal sealed class GameBridgeView : UserControl
         overlayToggle.Click += (_, _) => ToggleOverlay();
         selectionToggle.Click += (_, _) => ToggleSelection();
         clickToggle.Click += (_, _) => ToggleClicks();
+        diagnosticsToggle.Click += (_, _) => SetDiagnosticsVisible(!diagnosticsVisible);
         refreshTimer.Tick += (_, _) => RefreshState();
         RefreshState();
+        foreach (Control control in new Control[] { toggle, overlayToggle, selectionToggle, clickToggle,
+                     status, snapshotInfo, clickInfo, errorInfo, selectionInfo })
+        {
+            control.TextChanged += (_, _) => UiChanged?.Invoke(this, EventArgs.Empty);
+            control.EnabledChanged += (_, _) => UiChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private void ToggleListener()
@@ -175,6 +227,7 @@ internal sealed class GameBridgeView : UserControl
             selectionToggle.Text = "Start gaze selection test";
             displayedSnapshot = null;
             nodes.Items.Clear();
+            DiagnosticsChanged?.Invoke(this, EventArgs.Empty);
             toggle.Text = "Start listening";
             RefreshState();
             return;
@@ -191,7 +244,7 @@ internal sealed class GameBridgeView : UserControl
         }
         catch (SocketException ex)
         {
-            MessageBox.Show(this, $"Could not listen on localhost:{GameBridge.DefaultPort}: {ex.Message}",
+            MessageBox.Show(DialogOwner ?? this, $"Could not listen on localhost:{GameBridge.DefaultPort}: {ex.Message}",
                 "Game bridge", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
@@ -615,27 +668,34 @@ internal sealed class GameBridgeView : UserControl
             GameWindow window = snapshot.Window;
             snapshotInfo.Text = $"Screen: {snapshot.Screen} | Window: {window.X}, {window.Y}, " +
                 $"{window.Width} × {window.Height} | Scale: {window.Scale:F2} | Elements: {snapshot.Nodes.Length}";
-            if (!ReferenceEquals(snapshot, displayedSnapshot) && now >= nextDiagnosticsUpdate)
+            if (diagnosticsVisible && !ReferenceEquals(snapshot, displayedSnapshot) && now >= nextDiagnosticsUpdate)
             {
                 nodes.BeginUpdate();
                 try
                 {
-                    nodes.Items.Clear();
-                    foreach (GameNode node in snapshot.Nodes)
+                    for (int i = 0; i < snapshot.Nodes.Length; i++)
                     {
-                        var item = new ListViewItem(node.Id);
-                        item.SubItems.Add(node.Class);
-                        item.SubItems.Add(string.Join(", ", node.Rect.Select(value => value.ToString("0.##"))));
-                        item.SubItems.Add(node.Z.ToString());
-                        item.SubItems.Add(node.Enabled ? "Yes" : "No");
-                        item.SubItems.Add(node.Hovered ? "Yes" : "No");
-                        item.SubItems.Add(node.Flags?.GetRawText() ?? "");
-                        nodes.Items.Add(item);
+                        GameNode node = snapshot.Nodes[i];
+                        string[] values = [node.Id, node.Class,
+                            string.Join(", ", node.Rect.Select(value => value.ToString("0.##"))),
+                            node.Z.ToString(), node.Enabled ? "Yes" : "No",
+                            node.Hovered ? "Yes" : "No", node.Flags?.GetRawText() ?? ""];
+                        if (i >= nodes.Items.Count) nodes.Items.Add(new ListViewItem(values));
+                        else
+                        {
+                            ListViewItem item = nodes.Items[i];
+                            for (int column = 0; column < values.Length; column++)
+                                if (item.SubItems[column].Text != values[column])
+                                    item.SubItems[column].Text = values[column];
+                        }
                     }
+                    while (nodes.Items.Count > snapshot.Nodes.Length)
+                        nodes.Items.RemoveAt(nodes.Items.Count - 1);
                     displayedSnapshot = snapshot;
                     nextDiagnosticsUpdate = now + Stopwatch.Frequency / 4;
                 }
                 finally { nodes.EndUpdate(); }
+                DiagnosticsChanged?.Invoke(this, EventArgs.Empty);
             }
         }
         if (current.LastClick is GameClick click)
@@ -698,5 +758,10 @@ internal sealed class GameBridgeView : UserControl
             bridge = null;
         }
         base.Dispose(disposing);
+    }
+
+    private sealed class BufferedListView : ListView
+    {
+        public BufferedListView() => DoubleBuffered = true;
     }
 }
