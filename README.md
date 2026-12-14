@@ -61,8 +61,10 @@ dotnet run -p:BeamSdkDir="C:\path\to\beam_eye_tracker_sdk-2.3.0"
 ## Using the prototype
 
 1. Start and calibrate Beam, then start the prototype. It starts paused.
-2. Select continuous movement or movement only while F9 is held.
-3. Press the pause/enable shortcut (F8 by default). In hold mode, hold F9 to move.
+2. Open **Direct Cursor Control** and select continuous movement or movement
+   only while the configured movement key is held (F9 by default).
+3. Press the pause/enable shortcut (F8 by default). In hold mode, hold the
+   configured movement key to move.
 4. Press the shortcut again to pause. Keyboard clicking is disabled by default;
    enable it in General Settings to click and drag with the selected key.
 
@@ -70,11 +72,13 @@ The legacy window has five tabs: **Status** shows live gaze, tracking status and
 active settings; **Gaze Correction** edits correction; **Gaze Recorder** records
 raw gaze and head-pose samples; **Game Bridge** displays incoming game UI
 snapshots and clicks; **General Settings** contains the remaining
-options. Cursor control pauses while configuring and while the recorder tab is
-selected. In the WPF preview, the sidebar opens WPF pages. General Settings
-groups cursor and keyboard, tracking recovery, filtering and appearance
+options. In the WPF interface, **Direct Cursor Control** has its own page and
+keeps cursor movement available; configuration and recorder pages pause it.
+General Settings separates configurable **Direct Cursor Control** and
+**Game Bridge** key bindings from tracking recovery, filtering and appearance
 settings; edits apply only when **Apply** is selected. **Visual Settings**
-is a separate WPF sidebar page for selection-overlay profiles.
+appears before General Settings in the navigation and manages selection-overlay
+profiles.
 Overlay colours use a dark picker with a visual palette, RGB sliders and hex
 input; cancelling the picker leaves the settings draft unchanged.
 The selection-overlay editor includes sliders and an inline schematic preview.
@@ -139,6 +143,8 @@ Open **Overlay test** from Gaze Correction to see the currently applied mode,
 not unapplied edits. It requires a Beam connection and, for calibrated mode, a
 valid calibration. Cursor control stays paused, and markers are hidden if gaze
 tracking is lost or stale.
+Choose **Correction off** and apply to use raw SDK gaze coordinates while
+retaining saved calibration and manual curves for later use.
 
 The correction applies only to gaze coordinates on the calibrated screen.
 Calibration is disabled if the display or virtual screen geometry changes;
@@ -175,14 +181,17 @@ it. The overlay displays the applied correction.
 
 ## Configuration
 
-Open **General Settings** to choose a pause key (F1-F12 except F9, A-Z, or 0-9),
-optionally combined with Ctrl, Alt, and/or Shift. F9 remains the hold-to-move
-key. You can also set the default movement mode, smoothing, and tracking timeout.
-Configure automatic resume and its maximum interruption duration. For keyboard
-clicking, enable the option and choose a different key from the pause and F9 keys
-(default F6). While control is active and tracking is fresh, press and release
-it for a left click, or hold it while moving to drag. Release it and press again
-after a tracking interruption; a drag never resumes automatically.
+Open **General Settings** to configure distinct pause, hold-to-move and optional
+keyboard click keys, plus four distinct Game Bridge keys for candidate rotation
+and left/right clicks. Keys can be F1-F24, A-Z or 0-9; defaults retain F8 for
+pause, F9 for hold-to-move, F6 for keyboard click, and F14/F16/F17/F18 for Game
+Bridge rotation and clicks. The pause shortcut can optionally include Ctrl, Alt,
+and/or Shift. You can also set the default movement mode, smoothing and tracking
+timeout, plus automatic resume and its maximum interruption duration. For
+keyboard clicking, enable the option and choose its key. While control is active
+and tracking is fresh, press and release it for a left click, or hold it while
+moving to drag. Release it and press again after a tracking interruption; a
+drag never resumes automatically.
 The click key is intercepted globally while in use and cannot type normally.
 When control is paused the key behaves normally. Modifier combinations are not
 used for clicking. Windows may block simulated input to elevated applications
@@ -336,14 +345,14 @@ and verify that a click highlights the intended node. This is a visual aid, not
 an automatic subpixel accuracy measurement; exclusive fullscreen can prevent
 Windows overlays from appearing, so use windowed or borderless mode.
 
-### Gaze and dial selection test
+### Gaze and dial selection overlay
 
-Configure Ulanzi Studio so the D100H dial sends **F14** when turned left and
-**F16** when turned right. The mapping and synthetic key delivery must be
-verified with the actual device; the application does not configure the dial.
-Start the Game Bridge listener, connect Beam, choose **Start gaze selection
-test**, and focus the game. A rounded gradient frame marks the nearest enabled
-candidate and shows its position in the list. The frame's two colours, opacity,
+Configure Ulanzi Studio so the D100H dial sends the configured previous/next
+candidate keys (F14/F16 by default) when turned left/right. The mapping and
+synthetic key delivery must be verified with the actual device; the application
+does not configure the dial. Start the Game Bridge listener, connect Beam,
+choose **Start Gaze Selection Overlay**, and focus the game. A rounded gradient
+frame marks the nearest enabled candidate. The frame's two colours, opacity,
 border width and corner radius can be adjusted and saved as an overlay profile under
 **Visual Settings**. Select the active overlay profile
 in **Game Bridge**. The all-hitbox test overlay is independently optional.
@@ -355,28 +364,28 @@ change or an unavailable selected target clears or resets the selection.
 
 This test uses raw gaze sampled by the UI timer (approximately 20 ms), not the
 full-rate recorded samples used for replay; it requires medium/high confidence,
-and snapshots at most 500 ms old. F14 and F16 are reserved only while the test
+and snapshots at most 500 ms old. Rotation keys are reserved only while the test
 is active with a focused game and fresh snapshots. Registration failures are
 shown in the Game Bridge tab. Focus and snapshot eligibility are polled about
 every 25 ms, and focus is checked again when a shortcut is processed. The mod
 targets 30 snapshots per second, subject to the game's frame rate; gaze
 selection still requires a stable fixation.
-**Stop gaze selection test** releases the shortcuts.
+**Stop gaze selection overlay** releases the shortcuts.
 By default the test pauses and prevents cursor control and remains passive.
 
-To try clicks, map two D100H buttons in Ulanzi Studio to **F17** (left click)
-and **F18** (right click), then explicitly select **Enable target clicks
-(F17/F18)**. With the game focused and a fresh, valid highlighted target, each
+To try clicks, map two D100H buttons in Ulanzi Studio to the configured Game
+Bridge left/right click keys (F17/F18 by default), then explicitly select
+**Enable target clicks**. With the game focused and a fresh, valid highlighted target, each
 press moves the cursor to its rectangle's centre and performs one click, with
 the mouse button held for approximately 100 ms before release. During that
 interval additional target actions and automatic cursor movement are paused;
 disabling click mode or losing game eligibility releases the button early. These
 shortcuts do not support dragging. If the target changes, disappears or is
-outside the game window or displays, no click is sent. F17/F18 are registered
+outside the game window or displays, no click is sent. Click keys are registered
 only while click mode is enabled, the game is focused and snapshots are fresh;
 registration and input errors are reported in the Game Bridge tab. Disable clicks
-or stop the selection test to release them. The existing F8 pause and F9
-movement controls retain their original roles.
+or stop the selection overlay to release them. Direct Cursor Control keys retain
+their separate configured roles.
 
 For combat hand cards, the click point is chosen from the part of the reported
 rectangle inside the game window and a display, excluding other card rectangles.
@@ -386,8 +395,9 @@ boxes, so they cannot precisely describe rotated or otherwise obscured cards.
 With the updated game mod, taking a single-enemy combat card switches to enemy
 selection. While target clicks are enabled and gaze, game focus and snapshots
 are valid, the cursor moves to the currently highlighted enemy; the dial can
-change that choice and F17 confirms it. Cards with no individual target move
-the cursor into the game's play zone instead; F17 confirms. Other target types,
+change that choice and the configured left-click key confirms it. Cards with no
+individual target move the cursor into the game's play zone instead; the same
+key confirms. Other target types,
 such as individual allies, are not yet supported. Focus loss or stale data
 stops automatic movement.
 

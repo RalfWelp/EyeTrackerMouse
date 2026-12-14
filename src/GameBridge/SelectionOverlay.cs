@@ -11,8 +11,6 @@ internal sealed class SelectionOverlay : Form
     private GameNode? lastNode;
     private Rectangle lastBounds;
     private AppSettings? lastSettings;
-    private int lastPosition;
-    private int lastCount;
 
     public SelectionOverlay()
     {
@@ -57,8 +55,7 @@ internal sealed class SelectionOverlay : Form
         if ((long)bounds.Width * bounds.Height > 16000000)
             throw new InvalidOperationException("Selection overlay is too large to render.");
         if (Visible && lastNode is GameNode previous && previous.Id == selected.Node.Id &&
-            previous.Rect.SequenceEqual(rect) && lastBounds == bounds && lastSettings == settings &&
-            lastPosition == selected.Position && lastCount == selected.Count) return;
+            previous.Rect.SequenceEqual(rect) && lastBounds == bounds && lastSettings == settings) return;
 
         using var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppPArgb);
         using (Graphics graphics = Graphics.FromImage(bitmap))
@@ -69,21 +66,12 @@ internal sealed class SelectionOverlay : Form
                 !float.IsFinite(frame.Height) || frame.Width <= 0 || frame.Height <= 0)
                 throw new InvalidOperationException("Selection overlay has invalid dimensions.");
             DrawFrame(graphics, frame, settings);
-            if (frame.Width >= 70 && frame.Height >= 35 && frame.Top >= 0)
-            {
-                using var labelBrush = new SolidBrush(Color.FromArgb(
-                    (int)Math.Round(settings.SelectionOpacityPercent * 255 / 100.0), Color.White));
-                graphics.DrawString($"{selected.Position} / {selected.Count}", SystemFonts.DefaultFont,
-                    labelBrush, frame.Left + settings.SelectionBorderWidth + 4, frame.Top + settings.SelectionBorderWidth + 3);
-            }
         }
         if (!Visible) Show();
         Present(bitmap, bounds.Location);
         lastNode = selected.Node;
         lastBounds = bounds;
         lastSettings = settings;
-        lastPosition = selected.Position;
-        lastCount = selected.Count;
     }
 
     internal static void DrawFrame(Graphics graphics, RectangleF rect, AppSettings settings)

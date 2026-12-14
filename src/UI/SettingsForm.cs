@@ -5,6 +5,7 @@ namespace EyeTrackerMouse;
 internal sealed class SettingsForm : Form
 {
     private readonly ComboBox key = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
+    private readonly ComboBox moveKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
     private readonly CheckBox control = new() { Text = "Ctrl", AutoSize = true };
     private readonly CheckBox alt = new() { Text = "Alt", AutoSize = true };
     private readonly CheckBox shift = new() { Text = "Shift", AutoSize = true };
@@ -29,6 +30,10 @@ internal sealed class SettingsForm : Form
     private readonly NumericUpDown resumeWindow = new() { Minimum = 1000, Maximum = 30000, Increment = 500 };
     private readonly CheckBox clickEnabled = new() { Text = "Enable keyboard left-click / drag", AutoSize = true };
     private readonly ComboBox clickKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
+    private readonly ComboBox gameRotateLeftKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
+    private readonly ComboBox gameRotateRightKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
+    private readonly ComboBox gameLeftClickKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
+    private readonly ComboBox gameRightClickKey = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
     private readonly Button gradientStart = new() { AutoSize = true };
     private readonly Button gradientEnd = new() { AutoSize = true };
     private readonly NumericUpDown overlayOpacity = new() { Minimum = 10, Maximum = 100, Increment = 5 };
@@ -55,11 +60,15 @@ internal sealed class SettingsForm : Form
         var shortcuts = new FlowLayoutPanel { AutoSize = true };
         shortcuts.Controls.AddRange([key, control, alt, shift]);
         foreach (Keys item in Enum.GetValues<Keys>())
-            if (AppSettings.IsAllowedKey(item)) { key.Items.Add(item); clickKey.Items.Add(item); }
-        mode.Items.AddRange(["Continuous", "Hold F9"]);
+            if (AppSettings.IsAllowedKey(item))
+                foreach (ComboBox input in new[] { key, moveKey, clickKey, gameRotateLeftKey, gameRotateRightKey,
+                             gameLeftClickKey, gameRightClickKey }) input.Items.Add(item);
+        mode.Items.AddRange(["Continuous", "Hold selected key"]);
         theme.Items.AddRange(["Dark", "Light"]);
-        layout.Controls.Add(new Label { Text = "Pause/enable shortcut (F9 is reserved for movement)", AutoSize = true });
+        layout.Controls.Add(new Label { Text = "Direct Cursor Control keys (choose different keys)", AutoSize = true });
         layout.Controls.Add(shortcuts);
+        layout.Controls.Add(new Label { Text = "Hold-to-move key", AutoSize = true });
+        layout.Controls.Add(moveKey);
         layout.Controls.Add(new Label { Text = "Default movement mode", AutoSize = true });
         layout.Controls.Add(mode);
         layout.Controls.Add(new Label { Text = "Smoothing when Kalman is off (0.01 = smoother, 1.00 = none)", AutoSize = true });
@@ -85,6 +94,11 @@ internal sealed class SettingsForm : Form
         layout.Controls.Add(clickEnabled);
         layout.Controls.Add(new Label { Text = "Left-click key (hold to drag)", AutoSize = true });
         layout.Controls.Add(clickKey);
+        layout.Controls.Add(new Label { Text = "Game Bridge keys (all four must be different)", AutoSize = true });
+        AddKeyParameter(layout, "Rotate to previous candidate", gameRotateLeftKey);
+        AddKeyParameter(layout, "Rotate to next candidate", gameRotateRightKey);
+        AddKeyParameter(layout, "Left-click target", gameLeftClickKey);
+        AddKeyParameter(layout, "Right-click target", gameRightClickKey);
         layout.Controls.Add(new Label { Text = "Theme", AutoSize = true });
         layout.Controls.Add(theme);
         layout.Controls.Add(new Label { Text = "Game selection overlay", AutoSize = true });
@@ -139,6 +153,12 @@ internal sealed class SettingsForm : Form
         layout.Controls.Add(input);
     }
 
+    private static void AddKeyParameter(FlowLayoutPanel layout, string text, ComboBox input)
+    {
+        layout.Controls.Add(new Label { Text = text, AutoSize = true });
+        layout.Controls.Add(input);
+    }
+
     private void UpdateFilterControls()
     {
         smoothing.Enabled = !useKalman.Checked;
@@ -154,6 +174,7 @@ internal sealed class SettingsForm : Form
     {
         overlayProfileDraft = settings.OverlayProfiles;
         key.SelectedItem = settings.PauseKey;
+        moveKey.SelectedItem = settings.MoveKey;
         control.Checked = settings.Control;
         alt.Checked = settings.Alt;
         shift.Checked = settings.Shift;
@@ -178,6 +199,10 @@ internal sealed class SettingsForm : Form
         resumeWindow.Value = settings.ResumeWindowMs;
         clickEnabled.Checked = settings.KeyboardClickEnabled;
         clickKey.SelectedItem = settings.ClickKey;
+        gameRotateLeftKey.SelectedItem = settings.GameRotateLeftKey;
+        gameRotateRightKey.SelectedItem = settings.GameRotateRightKey;
+        gameLeftClickKey.SelectedItem = settings.GameLeftClickKey;
+        gameRightClickKey.SelectedItem = settings.GameRightClickKey;
         theme.SelectedIndex = settings.Theme == AppTheme.Dark ? 0 : 1;
         gradientStartRgb = settings.SelectionGradientStartRgb;
         gradientEndRgb = settings.SelectionGradientEndRgb;
@@ -189,12 +214,20 @@ internal sealed class SettingsForm : Form
 
     private AppSettings GetValues()
     {
-        if (key.SelectedItem is not Keys selectedKey || clickKey.SelectedItem is not Keys selectedClickKey ||
+        if (key.SelectedItem is not Keys selectedKey || moveKey.SelectedItem is not Keys selectedMoveKey ||
+            clickKey.SelectedItem is not Keys selectedClickKey ||
+            gameRotateLeftKey.SelectedItem is not Keys selectedRotateLeft ||
+            gameRotateRightKey.SelectedItem is not Keys selectedRotateRight ||
+            gameLeftClickKey.SelectedItem is not Keys selectedGameLeftClick ||
+            gameRightClickKey.SelectedItem is not Keys selectedGameRightClick ||
             mode.SelectedIndex < 0 || theme.SelectedIndex < 0)
-            throw new InvalidDataException("Select the shortcut, click key, movement mode, and theme.");
+            throw new InvalidDataException("Select all Direct Cursor Control and Game Bridge keys, movement mode, and theme.");
         var result = baseSettings with
         {
-            Version = 1, PauseKey = selectedKey, Control = control.Checked, Alt = alt.Checked,
+            Version = 1, PauseKey = selectedKey, MoveKey = selectedMoveKey,
+            GameRotateLeftKey = selectedRotateLeft, GameRotateRightKey = selectedRotateRight,
+            GameLeftClickKey = selectedGameLeftClick, GameRightClickKey = selectedGameRightClick,
+            Control = control.Checked, Alt = alt.Checked,
             Shift = shift.Checked, DefaultMode = mode.SelectedIndex == 0 ? MovementMode.Continuous : MovementMode.HoldF9,
             Smoothing = smoothing.Value, TrackingTimeoutMs = (int)timeout.Value,
             Theme = theme.SelectedIndex == 0 ? AppTheme.Dark : AppTheme.Light,

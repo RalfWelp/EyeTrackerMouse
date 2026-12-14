@@ -11,8 +11,8 @@ internal sealed class GameBridgeView : UserControl
 {
     private readonly Button toggle = new() { Text = "Start listening", AutoSize = true };
     private readonly Button overlayToggle = new() { Text = "Show test overlay", AutoSize = true, Enabled = false };
-    private readonly Button selectionToggle = new() { Text = "Start gaze selection test", AutoSize = true, Enabled = false };
-    private readonly Button clickToggle = new() { Text = "Enable target clicks (F17/F18)", AutoSize = true, Enabled = false };
+    private readonly Button selectionToggle = new() { Text = "Start Gaze Selection Overlay", AutoSize = true, Enabled = false };
+    private readonly Button clickToggle = new() { Text = "Enable target clicks", AutoSize = true, Enabled = false };
     private readonly Button diagnosticsToggle = new() { Text = "Show element list", AutoSize = true };
     private readonly Label status = new() { AutoSize = true };
     private readonly Label snapshotInfo = new() { AutoSize = true };
@@ -102,9 +102,15 @@ internal sealed class GameBridgeView : UserControl
         DiagnosticsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public void SetOverlaySettings(AppSettings settings)
+    public void SetSettings(AppSettings settings)
     {
+        bool hotkeysChanged = overlaySettings.GameRotateLeftKey != settings.GameRotateLeftKey ||
+            overlaySettings.GameRotateRightKey != settings.GameRotateRightKey ||
+            overlaySettings.GameLeftClickKey != settings.GameLeftClickKey ||
+            overlaySettings.GameRightClickKey != settings.GameRightClickKey;
+        if (hotkeysChanged) ReleaseSelectionHotkeys();
         overlaySettings = settings;
+        if (hotkeysChanged && SelectionRequested) RefreshState();
     }
 
     public void AddGaze(PointF raw, FixationConfidence confidence)
@@ -224,7 +230,7 @@ internal sealed class GameBridgeView : UserControl
             overlayToggle.Enabled = false;
             selectionToggle.Enabled = false;
             clickToggle.Enabled = false;
-            selectionToggle.Text = "Start gaze selection test";
+            selectionToggle.Text = "Start Gaze Selection Overlay";
             displayedSnapshot = null;
             nodes.Items.Clear();
             DiagnosticsChanged?.Invoke(this, EventArgs.Empty);
@@ -271,7 +277,7 @@ internal sealed class GameBridgeView : UserControl
             ReleaseSelectionHotkeys();
         }
         clickToggle.Enabled = SelectionRequested && !recording;
-        selectionToggle.Text = SelectionRequested ? "Stop gaze selection test" : "Start gaze selection test";
+        selectionToggle.Text = SelectionRequested ? "Stop Gaze Selection Overlay" : "Start Gaze Selection Overlay";
         RefreshState();
     }
 
@@ -283,7 +289,7 @@ internal sealed class GameBridgeView : UserControl
         {
             selectionError = null;
             clicksRequested = true;
-            clickToggle.Text = "Disable target clicks (F17/F18)";
+            clickToggle.Text = "Disable target clicks";
         }
         RefreshState();
     }
@@ -292,7 +298,7 @@ internal sealed class GameBridgeView : UserControl
     {
         clicksRequested = false;
         aimFollow.Reset();
-        clickToggle.Text = "Enable target clicks (F17/F18)";
+        clickToggle.Text = "Enable target clicks";
         ReleaseClickHotkeys();
     }
 
@@ -304,13 +310,13 @@ internal sealed class GameBridgeView : UserControl
         {
             if (WindowsInput.UnregisterSelectionHotkey(Handle, LeftClickHotkey, out int error))
                 leftClickRegistered = false;
-            else ReportSelectionError($"Could not release F17 (Windows error {error}). Restart the application.");
+            else ReportSelectionError($"Could not release {overlaySettings.GameLeftClickKey} (Windows error {error}). Restart the application.");
         }
         if (rightClickRegistered)
         {
             if (WindowsInput.UnregisterSelectionHotkey(Handle, RightClickHotkey, out int error))
                 rightClickRegistered = false;
-            else ReportSelectionError($"Could not release F18 (Windows error {error}). Restart the application.");
+            else ReportSelectionError($"Could not release {overlaySettings.GameRightClickKey} (Windows error {error}). Restart the application.");
         }
     }
 
@@ -322,13 +328,13 @@ internal sealed class GameBridgeView : UserControl
         {
             if (WindowsInput.UnregisterSelectionHotkey(Handle, PreviousHotkey, out int error))
                 previousRegistered = false;
-            else ReportSelectionError($"Could not release F14 (Windows error {error}). Restart the application.");
+            else ReportSelectionError($"Could not release {overlaySettings.GameRotateLeftKey} (Windows error {error}). Restart the application.");
         }
         if (nextRegistered)
         {
             if (WindowsInput.UnregisterSelectionHotkey(Handle, NextHotkey, out int error))
                 nextRegistered = false;
-            else ReportSelectionError($"Could not release F16 (Windows error {error}). Restart the application.");
+            else ReportSelectionError($"Could not release {overlaySettings.GameRotateRightKey} (Windows error {error}). Restart the application.");
         }
     }
 
@@ -348,18 +354,18 @@ internal sealed class GameBridgeView : UserControl
         }
         if (!previousRegistered)
         {
-            if (!WindowsInput.RegisterSelectionHotkey(Handle, PreviousHotkey, Keys.F14, out int error))
+            if (!WindowsInput.RegisterSelectionHotkey(Handle, PreviousHotkey, overlaySettings.GameRotateLeftKey, out int error))
             {
-                StopSelectionForError($"Could not register F14 (Windows error {error}). Check for conflicting shortcuts.");
+                StopSelectionForError($"Could not register {overlaySettings.GameRotateLeftKey} (Windows error {error}). Check for conflicting shortcuts.");
                 return;
             }
             previousRegistered = true;
         }
         if (!nextRegistered)
         {
-            if (!WindowsInput.RegisterSelectionHotkey(Handle, NextHotkey, Keys.F16, out int error))
+            if (!WindowsInput.RegisterSelectionHotkey(Handle, NextHotkey, overlaySettings.GameRotateRightKey, out int error))
             {
-                StopSelectionForError($"Could not register F16 (Windows error {error}). Check for conflicting shortcuts.");
+                StopSelectionForError($"Could not register {overlaySettings.GameRotateRightKey} (Windows error {error}). Check for conflicting shortcuts.");
                 return;
             }
             nextRegistered = true;
@@ -371,18 +377,18 @@ internal sealed class GameBridgeView : UserControl
         }
         if (!leftClickRegistered)
         {
-            if (!WindowsInput.RegisterSelectionHotkey(Handle, LeftClickHotkey, Keys.F17, out int error, noRepeat: true))
+            if (!WindowsInput.RegisterSelectionHotkey(Handle, LeftClickHotkey, overlaySettings.GameLeftClickKey, out int error, noRepeat: true))
             {
-                StopClicksForError($"Could not register F17 (Windows error {error}). Check for conflicting shortcuts.");
+                StopClicksForError($"Could not register {overlaySettings.GameLeftClickKey} (Windows error {error}). Check for conflicting shortcuts.");
                 return;
             }
             leftClickRegistered = true;
         }
         if (!rightClickRegistered)
         {
-            if (!WindowsInput.RegisterSelectionHotkey(Handle, RightClickHotkey, Keys.F18, out int error, noRepeat: true))
+            if (!WindowsInput.RegisterSelectionHotkey(Handle, RightClickHotkey, overlaySettings.GameRightClickKey, out int error, noRepeat: true))
             {
-                StopClicksForError($"Could not register F18 (Windows error {error}). Check for conflicting shortcuts.");
+                StopClicksForError($"Could not register {overlaySettings.GameRightClickKey} (Windows error {error}). Check for conflicting shortcuts.");
                 return;
             }
             rightClickRegistered = true;
@@ -406,7 +412,7 @@ internal sealed class GameBridgeView : UserControl
         clickToggle.Enabled = false;
         selectionGameWindow = IntPtr.Zero;
         ClearGaze();
-        selectionToggle.Text = "Start gaze selection test";
+        selectionToggle.Text = "Start Gaze Selection Overlay";
         ReportSelectionError(message);
         ReleaseSelectionHotkeys();
     }
@@ -547,7 +553,7 @@ internal sealed class GameBridgeView : UserControl
             snapshotInfo.Text = "No game snapshot.";
             clickInfo.Text = "No click received.";
             errorInfo.Text = "";
-            selectionInfo.Text = selectionError ?? "Gaze selection test off.";
+            selectionInfo.Text = selectionError ?? "Gaze selection overlay off.";
             return;
         }
 
@@ -653,15 +659,15 @@ internal sealed class GameBridgeView : UserControl
         status.Text = $"{connection} | localhost:{bridge.Port} | Snapshots: {current.Snapshots} | " +
             $"Clicks: {current.Clicks} | Invalid: {current.InvalidMessages}{overlayStatus}";
         errorInfo.Text = current.Error == null ? "" : $"Receiver / message error: {current.Error}";
-        selectionInfo.Text = selectionError ?? (!SelectionRequested ? "Gaze selection test off." :
+        selectionInfo.Text = selectionError ?? (!SelectionRequested ? "Gaze selection overlay off." :
             !selectionReady ? "Gaze selection: waiting for focused game and fresh snapshot." :
             current.Snapshot?.Aim is GameAim { IsSupported: false } unsupported
                 ? $"Card aiming for {unsupported.TargetType} is not supported; no target action will be sent." :
             current.Snapshot?.Aim is GameAim { Targets.Length: 0 }
                 ? "No valid visible card target or play zone is available." :
             selection.Current is SelectedCandidate selected
-                ? $"Gaze selection: {selected.Position} / {selected.Count} — {selected.Node.Id} (F14 / F16; " +
-                    (clicksRequested ? "F17 left / F18 right)." : "target clicks disabled).")
+                ? $"Gaze selection: {selected.Node.Id} ({overlaySettings.GameRotateLeftKey}/{overlaySettings.GameRotateRightKey}; " +
+                    (clicksRequested ? $"{overlaySettings.GameLeftClickKey} left / {overlaySettings.GameRightClickKey} right)." : "target clicks disabled).")
                 : "Gaze selection: waiting for a stable, valid gaze.");
         if (current.Snapshot is GameSnapshot snapshot)
         {

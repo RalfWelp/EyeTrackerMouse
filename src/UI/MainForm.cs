@@ -15,7 +15,7 @@ internal sealed class MainForm : Form
     private readonly Label status = new() { AutoSize = true, MaximumSize = new Size(750, 0) };
     private readonly Label gazeStatus = new() { AutoSize = true };
     private readonly RadioButton continuous = new() { Text = "Continuous movement", AutoSize = true, Checked = true };
-    private readonly RadioButton hold = new() { Text = "Move only while F9 is held", AutoSize = true };
+    private readonly RadioButton hold = new() { AutoSize = true };
     private readonly Button toggle = new() { Text = "Enable cursor control (F8)", AutoSize = true };
     private readonly Button reconnect = new() { Text = "Connect to Beam", AutoSize = true };
     private readonly TextBox recordingDirectory = new() { Width = 560 };
@@ -30,6 +30,7 @@ internal sealed class MainForm : Form
     private readonly Label optionsStatus = new() { AutoSize = true, MaximumSize = new Size(1100, 0) };
     private readonly RadioButton calibratedMode = new() { Text = "Calibrate correction", AutoSize = true };
     private readonly RadioButton manualMode = new() { Text = "Manual curves", AutoSize = true };
+    private readonly RadioButton offMode = new() { Text = "Correction off", AutoSize = true };
     private readonly TabControl tabs = new() { Dock = DockStyle.Fill };
     private readonly TrackBar strengthX = new() { Minimum = 0, Maximum = 100, Value = 100, TickFrequency = 10, Width = 260 };
     private readonly TrackBar strengthY = new() { Minimum = 0, Maximum = 100, Value = 100, TickFrequency = 10, Width = 260 };
@@ -289,6 +290,18 @@ internal sealed class MainForm : Form
         set => (value ? manualMode : calibratedMode).Checked = true;
     }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal GazeCorrectionMode CorrectionMode
+    {
+        get => offMode.Checked ? GazeCorrectionMode.Off :
+            manualMode.Checked ? GazeCorrectionMode.Manual : GazeCorrectionMode.Calibrated;
+        set => (value switch
+        {
+            GazeCorrectionMode.Off => offMode,
+            GazeCorrectionMode.Manual => manualMode,
+            _ => calibratedMode
+        }).Checked = true;
+    }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal int CorrectionStrengthX { get => strengthX.Value; set => strengthX.Value = value; }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal int CorrectionStrengthY { get => strengthY.Value; set => strengthY.Value = value; }
@@ -313,7 +326,7 @@ internal sealed class MainForm : Form
     private void UpdateSettingsUi()
     {
         ThemeManager.Apply(this, settings.Theme);
-        gameBridgeView.SetOverlaySettings(settings);
+        gameBridgeView.SetSettings(settings);
         embeddedSettings?.UpdateBaseSettings(settings);
         optionsStatus.Text = $"Correction: {settings.CorrectionMode}  |  Offset X/Y: {settings.GazeOffsetStrengthX}% / {settings.GazeOffsetStrengthY}%\n" +
             $"Manual gain X: {settings.ManualXLeftGainPercent / 100.0:F2}×–{settings.ManualXRightGainPercent / 100.0:F2}×, expo {settings.ManualXExpo}%  |  " +
@@ -330,6 +343,7 @@ internal sealed class MainForm : Form
                 ? $"{settings.ClickKey} performs a left click; hold it to drag."
                 : "Keyboard clicking is disabled.");
         continuous.Checked = settings.DefaultMode == MovementMode.Continuous;
+        hold.Text = $"Move only while {settings.MoveKey} is held";
         hold.Checked = settings.DefaultMode == MovementMode.HoldF9;
         cursor.ApplySettings(settings);
         toggle.Text = $"Enable cursor control ({settings.Shortcut})";
@@ -344,7 +358,7 @@ internal sealed class MainForm : Form
             Padding = new Padding(16), AutoScroll = true
         };
         var modePanel = new FlowLayoutPanel { AutoSize = true };
-        modePanel.Controls.AddRange([calibratedMode, manualMode]);
+        modePanel.Controls.AddRange([calibratedMode, manualMode, offMode]);
         layout.Controls.Add(modePanel);
         var actions = new FlowLayoutPanel { AutoSize = true };
         var load = new Button { Text = "📂 Load...", AutoSize = true };
@@ -381,6 +395,7 @@ internal sealed class MainForm : Form
 
         calibratedMode.CheckedChanged += (_, _) => RefreshCorrectionPreview();
         manualMode.CheckedChanged += (_, _) => RefreshCorrectionPreview();
+        offMode.CheckedChanged += (_, _) => RefreshCorrectionPreview();
         strengthX.ValueChanged += (_, _) => RefreshCorrectionPreview();
         strengthY.ValueChanged += (_, _) => RefreshCorrectionPreview();
         expoX.ValueChanged += (_, _) => RefreshCorrectionPreview();
@@ -412,7 +427,8 @@ internal sealed class MainForm : Form
 
     private AppSettings CorrectionValues() => settings with
     {
-        CorrectionMode = manualMode.Checked ? GazeCorrectionMode.Manual : GazeCorrectionMode.Calibrated,
+        CorrectionMode = offMode.Checked ? GazeCorrectionMode.Off :
+            manualMode.Checked ? GazeCorrectionMode.Manual : GazeCorrectionMode.Calibrated,
         GazeOffsetStrengthX = strengthX.Value, GazeOffsetStrengthY = strengthY.Value,
         ManualXLeftGainPercent = manualXPreview.LeftGainPercent,
         ManualXRightGainPercent = manualXPreview.RightGainPercent, ManualXExpo = expoX.Value,
@@ -430,6 +446,7 @@ internal sealed class MainForm : Form
         expoY.Value = settings.ManualYExpo;
         calibratedMode.Checked = settings.CorrectionMode == GazeCorrectionMode.Calibrated;
         manualMode.Checked = settings.CorrectionMode == GazeCorrectionMode.Manual;
+        offMode.Checked = settings.CorrectionMode == GazeCorrectionMode.Off;
         RefreshCorrectionPreview();
     }
 
@@ -741,7 +758,7 @@ internal sealed class MainForm : Form
         enabled = true;
         cursor.Reset();
         toggle.Text = $"Pause cursor control ({settings.Shortcut})";
-        status.Text = hold.Checked ? "Enabled. Hold F9 to move the cursor." : $"Enabled. Press {settings.Shortcut} to pause.";
+        status.Text = hold.Checked ? $"Enabled. Hold {settings.MoveKey} to move the cursor." : $"Enabled. Press {settings.Shortcut} to pause.";
     }
 
     private async void Poll()
@@ -863,7 +880,7 @@ internal sealed class MainForm : Form
                 PointF corrected = raw;
                 if (settings.CorrectionMode == GazeCorrectionMode.Manual)
                     corrected = GazeCorrectionView.CorrectManual(raw, CorrectionScreen.Bounds, settings);
-                else if (calibration != null)
+                else if (settings.CorrectionMode == GazeCorrectionMode.Calibrated && calibration != null)
                     corrected = calibration.Correct(raw, settings.GazeOffsetStrengthX, settings.GazeOffsetStrengthY);
                 overlayForm?.UpdateGaze(raw, corrected);
                 var previousGaze = statusGaze;
@@ -875,7 +892,7 @@ internal sealed class MainForm : Form
                 {
                     point = new BeamPoint((int)Math.Round(corrected.X), (int)Math.Round(corrected.Y));
                 }
-                if (enabled && (!hold.Checked || WindowsInput.IsMoveKeyDown()))
+                if (enabled && (!hold.Checked || WindowsInput.IsMoveKeyDown(settings.MoveKey)))
                 {
                     if (!cursor.Move(point, state.UnifiedScreenGaze.Confidence, out int error))
                         Pause($"Windows could not move the cursor (error {error}).");
@@ -1030,13 +1047,13 @@ internal sealed class MainForm : Form
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        Screen? screen = settings.CorrectionMode == GazeCorrectionMode.Manual
+        Screen? screen = settings.CorrectionMode is GazeCorrectionMode.Manual or GazeCorrectionMode.Off
             ? CorrectionScreen
             : Screen.AllScreens.FirstOrDefault(item =>
                 calibration != null && calibration.MatchesScreen(item.DeviceName, item.Bounds, SystemInformation.VirtualScreen));
         if (screen == null)
         {
-            MessageBox.Show(CorrectionOwner, "The calibrated screen is no longer available.", "Gaze calibration overlay test",
+            MessageBox.Show(CorrectionOwner, "The calibrated screen is no longer available.", "Gaze correction overlay test",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }

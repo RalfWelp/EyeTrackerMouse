@@ -21,8 +21,13 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
         backend = form;
         var keys = Enum.GetValues<System.Windows.Forms.Keys>().Where(AppSettings.IsAllowedKey).ToArray();
         PauseKey.ItemsSource = keys;
+        MoveKey.ItemsSource = keys;
         ClickKey.ItemsSource = keys;
-        DefaultMode.ItemsSource = new[] { "Continuous", "Hold F9" };
+        GameRotateLeftKey.ItemsSource = keys;
+        GameRotateRightKey.ItemsSource = keys;
+        GameLeftClickKey.ItemsSource = keys;
+        GameRightClickKey.ItemsSource = keys;
+        DefaultMode.ItemsSource = new[] { "Continuous", "Hold selected key" };
         Theme.ItemsSource = new[] { "Dark", "Light" };
         foreach (var input in new[] { TrackingTimeout, ResumeWindow, Smoothing, KalmanProcess, KalmanMeasurement,
                      ProcessLow, ProcessMedium, ProcessHigh, MeasurementLow, MeasurementMedium, MeasurementHigh,
@@ -34,7 +39,8 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
             input.Checked += (_, _) => MarkEdited();
             input.Unchecked += (_, _) => MarkEdited();
         }
-        foreach (var input in new[] { PauseKey, ClickKey, DefaultMode, Theme })
+        foreach (var input in new[] { PauseKey, MoveKey, ClickKey, GameRotateLeftKey, GameRotateRightKey,
+                     GameLeftClickKey, GameRightClickKey, DefaultMode, Theme })
             input.SelectionChanged += (_, _) => MarkEdited();
         SetValues(form.CurrentSettings);
     }
@@ -45,12 +51,17 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
         try
         {
             PauseKey.SelectedItem = values.PauseKey;
+            MoveKey.SelectedItem = values.MoveKey;
             ModifierControl.IsChecked = values.Control;
             ModifierAlt.IsChecked = values.Alt;
             ModifierShift.IsChecked = values.Shift;
             DefaultMode.SelectedIndex = values.DefaultMode == MovementMode.Continuous ? 0 : 1;
             KeyboardClick.IsChecked = values.KeyboardClickEnabled;
             ClickKey.SelectedItem = values.ClickKey;
+            GameRotateLeftKey.SelectedItem = values.GameRotateLeftKey;
+            GameRotateRightKey.SelectedItem = values.GameRotateRightKey;
+            GameLeftClickKey.SelectedItem = values.GameLeftClickKey;
+            GameRightClickKey.SelectedItem = values.GameRightClickKey;
             TrackingTimeout.Text = Format(values.TrackingTimeoutMs);
             AutoResume.IsChecked = values.AutoResume;
             ResumeWindow.Text = Format(values.ResumeWindowMs);
@@ -82,16 +93,24 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
     {
         if (backend == null) throw new InvalidOperationException("Settings are not initialized.");
         if (PauseKey.SelectedItem is not System.Windows.Forms.Keys pause ||
+            MoveKey.SelectedItem is not System.Windows.Forms.Keys move ||
             ClickKey.SelectedItem is not System.Windows.Forms.Keys click ||
+            GameRotateLeftKey.SelectedItem is not System.Windows.Forms.Keys rotateLeft ||
+            GameRotateRightKey.SelectedItem is not System.Windows.Forms.Keys rotateRight ||
+            GameLeftClickKey.SelectedItem is not System.Windows.Forms.Keys gameLeftClick ||
+            GameRightClickKey.SelectedItem is not System.Windows.Forms.Keys gameRightClick ||
             DefaultMode.SelectedIndex < 0 || Theme.SelectedIndex < 0)
-            throw new InvalidDataException("Select the shortcut, click key, movement mode, and theme.");
+            throw new InvalidDataException("Select all Direct Cursor Control and Game Bridge keys, movement mode, and theme.");
         var result = backend.CurrentSettings with
         {
             Version = 1, PauseKey = pause,
+            MoveKey = move,
             Control = ModifierControl.IsChecked == true, Alt = ModifierAlt.IsChecked == true,
             Shift = ModifierShift.IsChecked == true,
             DefaultMode = DefaultMode.SelectedIndex == 0 ? MovementMode.Continuous : MovementMode.HoldF9,
             KeyboardClickEnabled = KeyboardClick.IsChecked == true, ClickKey = click,
+            GameRotateLeftKey = rotateLeft, GameRotateRightKey = rotateRight,
+            GameLeftClickKey = gameLeftClick, GameRightClickKey = gameRightClick,
             TrackingTimeoutMs = ReadInteger(TrackingTimeout, "Tracking timeout"),
             AutoResume = AutoResume.IsChecked == true,
             ResumeWindowMs = ReadInteger(ResumeWindow, "Resume window"),

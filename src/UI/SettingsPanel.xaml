@@ -59,8 +59,8 @@
             </Border>
             <Border Style="{DynamicResource Card}">
                 <StackPanel>
-                    <TextBlock Text="Cursor and keyboard" FontSize="17" FontWeight="SemiBold"/>
-                    <TextBlock Text="F9 is reserved for hold-to-move. The click key must differ from the pause key."
+                    <TextBlock Text="Direct Cursor Control" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock Text="Choose distinct keys for pausing, hold-to-move and clicking."
                                Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,8,0,0"/>
                     <WrapPanel>
                         <StackPanel Style="{StaticResource SettingField}">
@@ -80,11 +80,40 @@
                             <ComboBox x:Name="DefaultMode" AutomationProperties.Name="Default movement mode" Style="{DynamicResource DarkCombo}"/>
                         </StackPanel>
                         <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Hold-to-move key" Style="{StaticResource SettingLabel}"/>
+                            <ComboBox x:Name="MoveKey" AutomationProperties.Name="Hold-to-move key" Style="{DynamicResource DarkCombo}"/>
+                        </StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
                             <TextBlock Text="Left-click / drag key" Style="{StaticResource SettingLabel}"/>
                             <ComboBox x:Name="ClickKey" AutomationProperties.Name="Left-click / drag key" Style="{DynamicResource DarkCombo}"/>
                         </StackPanel>
                     </WrapPanel>
                     <CheckBox x:Name="KeyboardClick" Content="Enable keyboard left-click / drag" Style="{DynamicResource DarkCheckBox}" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Style="{DynamicResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Game Bridge" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock Text="All Game Bridge shortcuts must use different keys from each other and Direct Cursor Control."
+                               Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                    <WrapPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Rotate to previous candidate" Style="{StaticResource SettingLabel}"/>
+                            <ComboBox x:Name="GameRotateLeftKey" AutomationProperties.Name="Rotate to previous candidate key" Style="{DynamicResource DarkCombo}"/>
+                        </StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Rotate to next candidate" Style="{StaticResource SettingLabel}"/>
+                            <ComboBox x:Name="GameRotateRightKey" AutomationProperties.Name="Rotate to next candidate key" Style="{DynamicResource DarkCombo}"/>
+                        </StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Left-click target" Style="{StaticResource SettingLabel}"/>
+                            <ComboBox x:Name="GameLeftClickKey" AutomationProperties.Name="Game Bridge left-click key" Style="{DynamicResource DarkCombo}"/>
+                        </StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Right-click target" Style="{StaticResource SettingLabel}"/>
+                            <ComboBox x:Name="GameRightClickKey" AutomationProperties.Name="Game Bridge right-click key" Style="{DynamicResource DarkCombo}"/>
+                        </StackPanel>
+                    </WrapPanel>
                 </StackPanel>
             </Border>
             <Border Style="{DynamicResource Card}">

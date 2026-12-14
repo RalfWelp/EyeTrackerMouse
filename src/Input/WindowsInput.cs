@@ -6,8 +6,6 @@ internal static class WindowsInput
 {
     public const int HotkeyMessage = 0x0312;
     private const uint ModNoRepeat = 0x4000;
-    private const int VkF9 = 0x78;
-
     public static bool RegisterPauseHotkey(IntPtr window, int id, AppSettings settings) =>
         RegisterHotKey(window, id, ModNoRepeat | (settings.Alt ? 1u : 0u) |
             (settings.Control ? 2u : 0u) | (settings.Shift ? 4u : 0u), (int)settings.PauseKey);
@@ -29,7 +27,7 @@ internal static class WindowsInput
         return success;
     }
 
-    public static bool IsMoveKeyDown() => (GetAsyncKeyState(VkF9) & 0x8000) != 0;
+    public static bool IsMoveKeyDown(Keys key) => (GetAsyncKeyState((int)key) & 0x8000) != 0;
     public static bool IsKeyDown(Keys key) => (GetAsyncKeyState((int)key) & 0x8000) != 0;
     public static bool AnyModifierDown() =>
         (GetAsyncKeyState(0x10) & 0x8000) != 0 || (GetAsyncKeyState(0x11) & 0x8000) != 0 ||

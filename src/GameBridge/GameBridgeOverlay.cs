@@ -88,7 +88,7 @@ internal sealed class GameBridgeOverlay : Form
                 var location = new Point(
                     (int)Math.Clamp(rectangle.Left, 0, Math.Max(0, ClientSize.Width - 1)),
                     (int)Math.Clamp(rectangle.Top + 16, 0, Math.Max(0, ClientSize.Height - 1)));
-                TextRenderer.DrawText(e.Graphics, $"Selection {selected.Position} / {selected.Count}: {selected.Node.Class} [{selected.Node.Id}]",
+                TextRenderer.DrawText(e.Graphics, $"Selection: {selected.Node.Class} [{selected.Node.Id}]",
                     Font, location, Color.OrangeRed, Color.Black,
                     TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             }

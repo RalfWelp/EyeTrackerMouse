@@ -109,6 +109,7 @@ internal static class Program
         Check(!Control<Wpf.Button>("StopRecordingButton").IsEnabled, "Stop enabled without recording");
         TestFocusOutlines(window);
         TestStatus();
+        TestDirectCursorPage(window, legacy);
         TestCorrection(window, legacy);
         TestCorrectionPreviewLayout(window);
         TestBridge(window, legacy);
@@ -117,6 +118,20 @@ internal static class Program
         TestColourPicker(window);
         legacy.Dispose();
         Console.WriteLine("PASS: isolated WPF status, settings, recorder, gaze correction and game bridge synchronization and safety states");
+    }
+
+    private static void TestDirectCursorPage(MainWindow window, Forms.Form legacy)
+    {
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var direct = (Wpf.RadioButton)window.FindName("DirectCursorNav");
+        direct.IsChecked = true;
+        if (((Wpf.ScrollViewer)window.FindName("DirectPage")).Visibility != Visibility.Visible ||
+            ((Forms.Integration.WindowsFormsHost)window.FindName("LegacyHost")).Visibility != Visibility.Hidden ||
+            (bool)legacy.GetType().GetField("settingsOpen", flags)!.GetValue(legacy)!)
+            throw new Exception("Direct Cursor Control did not show its page or enable direct cursor mode");
+        ((Wpf.RadioButton)window.FindName("StatusNav")).IsChecked = true;
+        if (((Wpf.ScrollViewer)window.FindName("StatusPage")).Visibility != Visibility.Visible)
+            throw new Exception("Status page did not return after Direct Cursor Control");
     }
 
     private static void TestColourPicker(MainWindow owner)
@@ -376,6 +391,11 @@ internal static class Program
             "Editing settings did not mark the draft as unapplied");
         Control<Wpf.CheckBox>("ModifierControl").IsChecked = true;
         Control<Wpf.CheckBox>("AutoResume").IsChecked = false;
+        Control<Wpf.ComboBox>("MoveKey").SelectedItem = Forms.Keys.F11;
+        Control<Wpf.ComboBox>("GameRotateLeftKey").SelectedItem = Forms.Keys.F12;
+        Control<Wpf.ComboBox>("GameRotateRightKey").SelectedItem = Forms.Keys.F13;
+        Control<Wpf.ComboBox>("GameLeftClickKey").SelectedItem = Forms.Keys.F14;
+        Control<Wpf.ComboBox>("GameRightClickKey").SelectedItem = Forms.Keys.F15;
         Control<Wpf.ComboBox>("DefaultMode").SelectedIndex = 1;
         Control<Wpf.ComboBox>("Theme").SelectedIndex = 1;
         var current = Values();
@@ -385,6 +405,7 @@ internal static class Program
         Check((bool)current.GetType().GetProperty("Control")!.GetValue(current)! &&
               !(bool)current.GetType().GetProperty("AutoResume")!.GetValue(current)! &&
               current.GetType().GetProperty("DefaultMode")!.GetValue(current)!.ToString() == "HoldF9" &&
+              (Forms.Keys)current.GetType().GetProperty("MoveKey")!.GetValue(current)! == Forms.Keys.F11 &&
               current.GetType().GetProperty("Theme")!.GetValue(current)!.ToString() == "Light",
             "Shortcut, recovery, mode or theme selection did not reach the draft");
         Check(ReferenceEquals(original, settingsField.GetValue(legacy)), "Editing settings applied them unexpectedly");
@@ -401,12 +422,17 @@ internal static class Program
         var clickKey = Control<Wpf.ComboBox>("ClickKey");
         click.IsChecked = true;
         clickKey.SelectedItem = Control<Wpf.ComboBox>("PauseKey").SelectedItem;
-        Invalid("click key");
-        clickKey.SelectedItem = Forms.Keys.F7;
+        Invalid("must be different");
+        clickKey.SelectedItem = Forms.Keys.F9;
         current = Values();
         Check((bool)current.GetType().GetProperty("KeyboardClickEnabled")!.GetValue(current)! &&
-              (Forms.Keys)current.GetType().GetProperty("ClickKey")!.GetValue(current)! == Forms.Keys.F7,
+              (Forms.Keys)current.GetType().GetProperty("ClickKey")!.GetValue(current)! == Forms.Keys.F9,
             "Click settings did not reach the draft");
+        Check((Forms.Keys)current.GetType().GetProperty("GameRotateLeftKey")!.GetValue(current)! == Forms.Keys.F12 &&
+              (Forms.Keys)current.GetType().GetProperty("GameRotateRightKey")!.GetValue(current)! == Forms.Keys.F13 &&
+              (Forms.Keys)current.GetType().GetProperty("GameLeftClickKey")!.GetValue(current)! == Forms.Keys.F14 &&
+              (Forms.Keys)current.GetType().GetProperty("GameRightClickKey")!.GetValue(current)! == Forms.Keys.F15,
+            "Game Bridge key bindings did not reach the settings draft");
 
         var recording = legacy.GetType().GetField("startingRecording", flags)!;
         recording.SetValue(legacy, true);
@@ -673,6 +699,7 @@ internal static class Program
         T Field<T>(string name) where T : class => (T)legacy.GetType().GetField(name, flags)!.GetValue(legacy)!;
         T Control<T>(string name) where T : class => (T)window.FindName(name);
         void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+        object appliedSettings = legacy.GetType().GetField("settings", flags)!.GetValue(legacy)!;
 
         Control<Wpf.RadioButton>("CorrectionNav").IsChecked = true;
         Check(Control<Wpf.ScrollViewer>("CorrectionPage").Visibility == Visibility.Visible &&
@@ -707,6 +734,13 @@ internal static class Program
         Check(Control<Wpf.Slider>("StrengthYSlider").Value == 73,
             "Correction strength changes did not update WPF");
         var manual = Control<Wpf.RadioButton>("ManualCorrection");
+        var correctionOff = Control<Wpf.RadioButton>("CorrectionOff");
+        correctionOff.IsChecked = true;
+        Check(Field<Forms.RadioButton>("offMode").Checked &&
+              Control<Wpf.Border>("CalibratedCorrectionCard").Visibility == Visibility.Collapsed &&
+              Control<Wpf.Border>("ManualCorrectionCard").Visibility == Visibility.Collapsed &&
+              legacy.GetType().GetProperty("CorrectionMode", flags)!.GetValue(legacy)!.ToString() == "Off",
+            "Turning gaze correction off did not update both interfaces or hide mode-specific controls");
         manual.IsChecked = true;
         Check(Field<Forms.RadioButton>("manualMode").Checked && manual.IsChecked == true &&
               Control<Wpf.Border>("ManualCorrectionCard").Visibility == Visibility.Visible &&
@@ -722,12 +756,16 @@ internal static class Program
         wpfCurve.Arrange(new Rect(0, 0, 420, 280));
         var beginDrag = wpfCurve.GetType().GetMethod("BeginDrag", flags)!;
         var dragTo = wpfCurve.GetType().GetMethod("DragTo", flags)!;
-        Check((bool)beginDrag.Invoke(wpfCurve, [new System.Windows.Point(48, 225)])!,
-            "WPF curve handle did not start dragging");
+        int leftGain = (int)wpfCurve.GetType().GetProperty("LeftGainPercent", flags)!.GetValue(wpfCurve)!;
+        int rightGain = (int)wpfCurve.GetType().GetProperty("RightGainPercent", flags)!.GetValue(wpfCurve)!;
+        double leftHandleY = 225 - (leftGain - 100) * 1.95;
+        double rightHandleY = 225 - (rightGain - 100) * 1.95;
+        Check((bool)beginDrag.Invoke(wpfCurve, [new System.Windows.Point(48, leftHandleY)])!,
+            $"WPF curve handle did not start dragging (Manual={wpfCurve.Manual}, size={wpfCurve.ActualWidth}x{wpfCurve.ActualHeight}, gain={leftGain}/{rightGain})");
         dragTo.Invoke(wpfCurve, [new System.Windows.Point(48, 127.5)]);
         Check((int)curve.GetType().GetProperty("LeftGainPercent")!.GetValue(curve)! == 150,
             "WPF curve dragging did not update the backend draft");
-        Check((bool)beginDrag.Invoke(wpfCurve, [new System.Windows.Point(400, 225)])!,
+        Check((bool)beginDrag.Invoke(wpfCurve, [new System.Windows.Point(400, rightHandleY)])!,
             "WPF right curve handle did not start dragging");
         dragTo.Invoke(wpfCurve, [new System.Windows.Point(400, 0)]);
         Check((int)curve.GetType().GetProperty("RightGainPercent")!.GetValue(curve)! == 200,
@@ -741,8 +779,7 @@ internal static class Program
         Check(Field<Forms.TrackBar>("expoX").Value == 0 && Field<Forms.TrackBar>("expoY").Value == 0 &&
               (int)curve.GetType().GetProperty("LeftGainPercent")!.GetValue(curve)! == 100,
             "Clearing manual curves did not reset the draft");
-        var settings = legacy.GetType().GetField("settings", flags)!.GetValue(legacy)!;
-        Check(settings.GetType().GetProperty("CorrectionMode")!.GetValue(settings)!.ToString() == "Calibrated",
+        Check(ReferenceEquals(appliedSettings, legacy.GetType().GetField("settings", flags)!.GetValue(legacy)),
             "Editing a correction draft unexpectedly applied it");
         Field<Forms.RadioButton>("calibratedMode").Checked = true;
         Check(Control<Wpf.RadioButton>("CalibratedCorrection").IsChecked == true &&
@@ -750,7 +787,7 @@ internal static class Program
             "Backend mode changes did not update WPF");
         Control<Wpf.Button>("ClearCorrectionButton").RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
         Check((bool)legacy.GetType().GetField("calibrationDraftChanged", flags)!.GetValue(legacy)! &&
-              ReferenceEquals(settings, legacy.GetType().GetField("settings", flags)!.GetValue(legacy)),
+              ReferenceEquals(appliedSettings, legacy.GetType().GetField("settings", flags)!.GetValue(legacy)),
             "Clearing calibration must remain an unapplied draft");
     }
 
@@ -838,6 +875,9 @@ internal static class Program
 
         var nav = (Wpf.RadioButton)window.FindName("GameNav");
         nav.IsChecked = true;
+        Check(((Wpf.TextBlock)window.FindName("BridgeSelectionLabel")).Text == "Start Gaze Selection Overlay" &&
+              ((Wpf.TextBlock)window.FindName("BridgeClickLabel")).Text == "Enable target clicks",
+            "Game Bridge action labels still contain the selection-test or hotkey suffix");
         var profiles = (Wpf.ComboBox)window.FindName("GameProfile");
         var message = (Wpf.TextBlock)window.FindName("GameProfileMessage");
         Check(profiles.IsEnabled && profiles.Items.Count == 1 &&
@@ -855,6 +895,7 @@ internal static class Program
                   ReferenceEquals(type.GetField("bridge", flags)!.GetValue(view), bridge),
                 $"{action} profile preview changed the profile or game bridge");
         }
+
         var list = (Wpf.ListView)window.FindName("DiagnosticList");
         Check(list.Visibility == Visibility.Collapsed && list.Items.Count == 0, "Game list should start hidden");
         Send("""{"k":"ui","screen":"combat","win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1},"nodes":[{"id":"card_3","cls":"Card","rect":[640,720,180,260],"z":12,"enabled":true,"hovered":false,"flags":{"playable":true}}]}""", 1);

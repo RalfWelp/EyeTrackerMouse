@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private bool updatingOverlayProfiles;
     private bool updatingNavigation;
     private bool visualSelected;
+    private bool directSelected;
     private readonly ObservableCollection<DiagnosticRow> diagnosticRows = new();
 
     public MainWindow()
@@ -79,6 +80,15 @@ public partial class MainWindow : Window
     private void Navigate(object sender, RoutedEventArgs e)
     {
         if (updatingNavigation || sender is not System.Windows.Controls.RadioButton { Tag: string tag }) return;
+        if (tag == "direct")
+        {
+            directSelected = true;
+            visualSelected = false;
+            if (legacyForm.SelectedPageIndex == 0) UpdateNavigation();
+            else legacyForm.SelectPage(0);
+            return;
+        }
+        directSelected = false;
         visualSelected = tag == "visual";
         if (visualSelected) tag = "4";
         if (!int.TryParse(tag, out int page)) return;
@@ -91,7 +101,8 @@ public partial class MainWindow : Window
         updatingNavigation = true;
         try
         {
-            StatusNav.IsChecked = legacyForm.SelectedPageIndex == 0;
+            StatusNav.IsChecked = legacyForm.SelectedPageIndex == 0 && !directSelected;
+            DirectCursorNav.IsChecked = legacyForm.SelectedPageIndex == 0 && directSelected;
             CorrectionNav.IsChecked = legacyForm.SelectedPageIndex == 1;
             RecorderNav.IsChecked = legacyForm.SelectedPageIndex == 2;
             GameNav.IsChecked = legacyForm.SelectedPageIndex == 3;
@@ -99,21 +110,23 @@ public partial class MainWindow : Window
             VisualNav.IsChecked = legacyForm.SelectedPageIndex == 4 && visualSelected;
         }
         finally { updatingNavigation = false; }
-        bool showStatus = backendReady && legacyForm.SelectedPageIndex == 0;
+        bool showStatus = backendReady && legacyForm.SelectedPageIndex == 0 && !directSelected;
+        bool showDirect = backendReady && legacyForm.SelectedPageIndex == 0 && directSelected;
         bool showCorrection = backendReady && legacyForm.SelectedPageIndex == 1;
         bool showRecorder = backendReady && legacyForm.SelectedPageIndex == 2;
         bool showGame = backendReady && legacyForm.SelectedPageIndex == 3;
         bool showSettings = backendReady && legacyForm.SelectedPageIndex == 4 && !visualSelected;
         bool showVisual = backendReady && legacyForm.SelectedPageIndex == 4 && visualSelected;
         if (showGame) legacyForm.BridgeView.EnsureMessageHandle();
-        LegacyHost.Visibility = showStatus || showCorrection || showRecorder || showGame || showSettings || showVisual ? Visibility.Hidden : Visibility.Visible;
+        LegacyHost.Visibility = showStatus || showDirect || showCorrection || showRecorder || showGame || showSettings || showVisual ? Visibility.Hidden : Visibility.Visible;
         StatusPage.Visibility = showStatus ? Visibility.Visible : Visibility.Collapsed;
+        DirectPage.Visibility = showDirect ? Visibility.Visible : Visibility.Collapsed;
         CorrectionPage.Visibility = showCorrection ? Visibility.Visible : Visibility.Collapsed;
         RecorderPage.Visibility = showRecorder ? Visibility.Visible : Visibility.Collapsed;
         GamePage.Visibility = showGame ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = showSettings ? Visibility.Visible : Visibility.Collapsed;
         VisualPage.Visibility = showVisual ? Visibility.Visible : Visibility.Collapsed;
-        if (showStatus) UpdateStatus();
+        if (showStatus || showDirect) UpdateStatus();
         if (showCorrection) UpdateCorrection();
         if (showRecorder) UpdateRecorder();
         if (showGame) { UpdateBridge(); UpdateDiagnostics(); }
@@ -140,9 +153,12 @@ public partial class MainWindow : Window
             RawGazeText.Text = gaze == null ? "—" : $"{gaze.Raw.X:F0}, {gaze.Raw.Y:F0} px";
             CorrectedGazeText.Text = gaze == null ? "—" : $"{gaze.Corrected.X:F0}, {gaze.Corrected.Y:F0} px";
             ConfidenceText.Text = gaze == null ? "SDK confidence: unavailable" : $"SDK confidence: {gaze.Confidence}";
-            CorrectionStateText.Text = settings.CorrectionMode == GazeCorrectionMode.Manual
-                ? "Manual curves"
-                : legacyForm.CalibrationAvailable ? "Calibrated" : "Calibration unavailable";
+            CorrectionStateText.Text = settings.CorrectionMode switch
+            {
+                GazeCorrectionMode.Off => "Off",
+                GazeCorrectionMode.Manual => "Manual curves",
+                _ => legacyForm.CalibrationAvailable ? "Calibrated" : "Calibration unavailable"
+            };
             FilterStateText.Text = settings.UseKalman
                 ? settings.UseAdaptiveSmoothing ? "Kalman · adaptive" : "Kalman · fixed noise"
                 : $"Exponential · {settings.Smoothing}";
@@ -151,12 +167,14 @@ public partial class MainWindow : Window
                 ? $"Auto resume on · timeout {settings.TrackingTimeoutMs} ms"
                 : $"Auto resume off · timeout {settings.TrackingTimeoutMs} ms";
             InstructionsText.Text = legacyForm.StatusInstructions;
+            DirectTrackingText.Text = legacyForm.TrackingStatus;
             SettingsText.Text = legacyForm.ActiveSettings;
             ToggleButton.Content = legacyForm.ToggleText;
             ToggleButton.IsEnabled = backendReady && legacyForm.ToggleAvailable;
             ReconnectButton.IsEnabled = backendReady && legacyForm.ReconnectAvailable;
             ContinuousMode.IsChecked = !legacyForm.HoldMode;
             HoldMode.IsChecked = legacyForm.HoldMode;
+            HoldMode.Content = $"Move only while {settings.MoveKey} is held";
             UpdateGazeMap();
         }
         finally
@@ -222,11 +240,12 @@ public partial class MainWindow : Window
         updatingCorrection = true;
         try
         {
-            bool manual = legacyForm.ManualCorrection;
-            CalibratedCorrection.IsChecked = !manual;
-            ManualCorrection.IsChecked = manual;
-            CalibratedCorrectionCard.Visibility = manual ? Visibility.Collapsed : Visibility.Visible;
-            ManualCorrectionCard.Visibility = manual ? Visibility.Visible : Visibility.Collapsed;
+            GazeCorrectionMode mode = legacyForm.CorrectionMode;
+            CalibratedCorrection.IsChecked = mode == GazeCorrectionMode.Calibrated;
+            ManualCorrection.IsChecked = mode == GazeCorrectionMode.Manual;
+            CorrectionOff.IsChecked = mode == GazeCorrectionMode.Off;
+            CalibratedCorrectionCard.Visibility = mode == GazeCorrectionMode.Calibrated ? Visibility.Visible : Visibility.Collapsed;
+            ManualCorrectionCard.Visibility = mode == GazeCorrectionMode.Manual ? Visibility.Visible : Visibility.Collapsed;
             StrengthXSlider.Value = legacyForm.CorrectionStrengthX;
             StrengthYSlider.Value = legacyForm.CorrectionStrengthY;
             ExpoXSlider.Value = legacyForm.CorrectionExpoX;
@@ -246,7 +265,9 @@ public partial class MainWindow : Window
     private void CorrectionModeChanged(object sender, RoutedEventArgs e)
     {
         if (backendReady && !updatingCorrection)
-            legacyForm.ManualCorrection = ReferenceEquals(sender, ManualCorrection);
+            legacyForm.CorrectionMode = ReferenceEquals(sender, ManualCorrection)
+                ? GazeCorrectionMode.Manual
+                : ReferenceEquals(sender, CorrectionOff) ? GazeCorrectionMode.Off : GazeCorrectionMode.Calibrated;
     }
 
     private void CorrectionValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)

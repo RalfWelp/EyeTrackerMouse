@@ -16,7 +16,7 @@ try
 {
     AppSettings original = AppSettings.CreateDefault() with
     {
-        PauseKey = Keys.F7, Control = true, Shift = true,
+        PauseKey = Keys.F7, MoveKey = Keys.F10, Control = true, Shift = true,
         DefaultMode = MovementMode.HoldF9, Smoothing = 0.12m, TrackingTimeoutMs = 1200, Theme = AppTheme.Light,
         AutoResume = false, ResumeWindowMs = 8000, KeyboardClickEnabled = true, ClickKey = Keys.F5,
         UseKalman = false, UseAdaptiveSmoothing = false, UseVelocityDeadZone = false,
@@ -83,14 +83,26 @@ try
         "legacy manual settings migrate to valid outward gain curves");
     SettingsStore.Save(profile, AppSettings.CreateDefault());
     Check(SettingsStore.Load(profile) == AppSettings.CreateDefault(), "overwrite");
-    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { PauseKey = Keys.F9 }), "reserved F9");
+    SettingsStore.Save(profile, original with { CorrectionMode = GazeCorrectionMode.Off });
+    Check(SettingsStore.Load(profile).CorrectionMode == GazeCorrectionMode.Off, "disabled correction mode round-trips");
+    SettingsStore.Save(profile, AppSettings.CreateDefault());
+    SettingsStore.Save(profile, original with { PauseKey = Keys.F9 });
+    Check(SettingsStore.Load(profile).PauseKey == Keys.F9, "F9 can be assigned as a configurable key");
+    SettingsStore.Save(profile, original);
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { Smoothing = 0 }), "smoothing bounds");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { TrackingTimeoutMs = 99 }), "timeout bounds");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { Version = 2 }), "version");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { Theme = (AppTheme)99 }), "theme");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ResumeWindowMs = 999 }), "resume window bounds");
-    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ClickKey = Keys.F9 }), "reserved click key");
-    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ClickKey = original.PauseKey }), "conflicting click and pause key");
+    SettingsStore.Save(profile, original with { ClickKey = Keys.F9 });
+    Check(SettingsStore.Load(profile).ClickKey == Keys.F9, "F9 can be assigned as a configurable click key");
+    SettingsStore.Save(profile, AppSettings.CreateDefault());
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ClickKey = original.MoveKey }),
+        "conflicting direct-control keys");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ClickKey = original.PauseKey }),
+        "conflicting click and pause key");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { GameLeftClickKey = original.GameRotateLeftKey }),
+        "conflicting Game Bridge keys");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { KalmanProcessNoise = 0 }), "Kalman noise bounds");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { AdaptiveMeasurementNoiseLow = 101 }), "adaptive noise bounds");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { DeadZoneThreshold = 0 }), "dead-zone threshold bounds");
@@ -112,6 +124,8 @@ try
         foreach (JsonProperty property in document.RootElement.EnumerateObject())
             if (property.Name != "Theme" && property.Name != "AutoResume" && property.Name != "ResumeWindowMs" &&
                 property.Name != "KeyboardClickEnabled" && property.Name != "ClickKey" &&
+                property.Name != "MoveKey" && property.Name != "GameRotateLeftKey" && property.Name != "GameRotateRightKey" &&
+                property.Name != "GameLeftClickKey" && property.Name != "GameRightClickKey" &&
                 property.Name != "UseKalman" && property.Name != "UseAdaptiveSmoothing" && property.Name != "UseVelocityDeadZone" &&
                 property.Name != "GazeOffsetStrengthX" && property.Name != "GazeOffsetStrengthY" &&
                 property.Name != "CorrectionMode" && !property.Name.StartsWith("Manual") &&
@@ -126,6 +140,9 @@ try
         "older profiles receive selection overlay defaults");
     Check(old.AutoResume && old.ResumeWindowMs == 5000 && !old.KeyboardClickEnabled && old.ClickKey == Keys.F6,
         "older profiles use safe click defaults and automatic recovery");
+    Check(old.MoveKey == Keys.F9 && old.GameRotateLeftKey == Keys.F14 && old.GameRotateRightKey == Keys.F16 &&
+          old.GameLeftClickKey == Keys.F17 && old.GameRightClickKey == Keys.F18,
+        "older profiles receive default movement and Game Bridge shortcuts");
     Check(old.UseKalman && old.UseAdaptiveSmoothing && old.UseVelocityDeadZone &&
           old.KalmanProcessNoise == 0.1m && old.KalmanMeasurementNoise == 4m &&
           old.AdaptiveProcessNoiseLow == 0.3m && old.AdaptiveMeasurementNoiseHigh == 2m &&

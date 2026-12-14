@@ -378,17 +378,20 @@
                 <RadioButton x:Name="StatusNav" Tag="0" AutomationProperties.Name="Status" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
                     <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="House" Style="{StaticResource NavIcon}"/><TextBlock Text="Status"/></StackPanel>
                 </RadioButton>
+                <RadioButton x:Name="DirectCursorNav" Tag="direct" AutomationProperties.Name="Direct Cursor Control" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
+                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="MousePointer2" Style="{StaticResource NavIcon}"/><TextBlock Text="Direct Cursor Control"/></StackPanel>
+                </RadioButton>
                 <RadioButton x:Name="CorrectionNav" Tag="1" AutomationProperties.Name="Gaze Correction" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
                     <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Eye" Style="{StaticResource NavIcon}"/><TextBlock Text="Gaze Correction"/></StackPanel>
                 </RadioButton>
                 <RadioButton x:Name="GameNav" Tag="3" AutomationProperties.Name="Game Bridge" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
                     <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Gamepad2" Style="{StaticResource NavIcon}"/><TextBlock Text="Game Bridge"/></StackPanel>
                 </RadioButton>
-                <RadioButton x:Name="SettingsNav" Tag="4" AutomationProperties.Name="General Settings" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
-                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Settings" Style="{StaticResource NavIcon}"/><TextBlock Text="General Settings"/></StackPanel>
-                </RadioButton>
                 <RadioButton x:Name="VisualNav" Tag="visual" AutomationProperties.Name="Visual Settings" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
                     <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Palette" Style="{StaticResource NavIcon}"/><TextBlock Text="Visual Settings"/></StackPanel>
+                </RadioButton>
+                <RadioButton x:Name="SettingsNav" Tag="4" AutomationProperties.Name="General Settings" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
+                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Settings" Style="{StaticResource NavIcon}"/><TextBlock Text="General Settings"/></StackPanel>
                 </RadioButton>
                 <TextBlock Text="DEVELOPER" FontSize="11" Foreground="#AEB6C3" Margin="12,28,0,8"/>
                 <RadioButton x:Name="RecorderNav" Tag="2" AutomationProperties.Name="Gaze Recorder" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
@@ -406,6 +409,42 @@
             <wfi:WindowsFormsHost x:Name="LegacyHost" Grid.Row="1"/>
             <ui:SettingsPanel x:Name="SettingsPage" Grid.Row="1" Visibility="Collapsed"/>
             <ui:VisualSettingsPanel x:Name="VisualPage" Grid.Row="1" Visibility="Collapsed"/>
+            <ScrollViewer x:Name="DirectPage" Grid.Row="1" Visibility="Collapsed"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel MaxWidth="900" HorizontalAlignment="Stretch" Margin="12,10,12,24">
+                    <TextBlock Text="Direct Cursor Control" FontSize="30" FontWeight="SemiBold"/>
+                    <TextBlock Text="Control the cursor directly with gaze. Keep a physical mouse available."
+                               Foreground="#AEB6C3" Margin="0,5,0,14" TextWrapping="Wrap"/>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Connection and status" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="DirectTrackingText" Foreground="#F3F4F7" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                            <TextBlock x:Name="InstructionsText" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,8,0,12"/>
+                            <WrapPanel>
+                                <RadioButton x:Name="ContinuousMode" Content="Continuous movement" GroupName="MovementMode"
+                                             Style="{StaticResource DarkRadio}" Margin="0,3,14,3" Checked="MovementModeChanged"/>
+                                <RadioButton x:Name="HoldMode" Content="Move only while selected key is held" GroupName="MovementMode"
+                                             Style="{StaticResource DarkRadio}" Margin="0,3" Checked="MovementModeChanged"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,10,0,0">
+                                <Button x:Name="ToggleButton" Style="{StaticResource Action}" HorizontalAlignment="Left"
+                                        Margin="0,0,10,0" Click="ToggleCursor"/>
+                                <Button x:Name="ReconnectButton" Style="{StaticResource SecondaryAction}"
+                                        AutomationProperties.Name="Connect to Beam" Click="Reconnect">
+                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="RefreshCw" Style="{StaticResource NavIcon}"/><TextBlock Text="Connect to Beam"/></StackPanel>
+                                </Button>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="How it works" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock Text="Choose continuous movement or hold your configured movement key. The pause shortcut and optional click/drag key are configured in General Settings."
+                                       Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
             <ScrollViewer x:Name="StatusPage" Grid.Row="1" Visibility="Collapsed"
                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel MaxWidth="900" HorizontalAlignment="Stretch" Margin="12,10,12,24">
@@ -481,22 +520,6 @@
                             <StackPanel>
                                 <TextBlock Text="Connection and messages" FontSize="17" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="TrackingText" Foreground="#F3F4F7" TextWrapping="Wrap" Margin="0,10,0,0"/>
-                                <Button x:Name="ReconnectButton" Style="{StaticResource SecondaryAction}"
-                                        AutomationProperties.Name="Connect to Beam" HorizontalAlignment="Left" Margin="0,16,0,0" Click="Reconnect">
-                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="RefreshCw" Style="{StaticResource NavIcon}"/><TextBlock Text="Connect to Beam"/></StackPanel>
-                                </Button>
-                            </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource Card}" Margin="6,10,0,0">
-                            <StackPanel>
-                                <TextBlock Text="Cursor control" FontSize="17" FontWeight="SemiBold"/>
-                                <TextBlock x:Name="InstructionsText" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,8,0,12"/>
-                                <RadioButton x:Name="ContinuousMode" Content="Continuous movement" GroupName="MovementMode"
-                                             Style="{StaticResource DarkRadio}" Margin="0,3" Checked="MovementModeChanged"/>
-                                <RadioButton x:Name="HoldMode" Content="Move only while F9 is held" GroupName="MovementMode"
-                                             Style="{StaticResource DarkRadio}" Margin="0,3" Checked="MovementModeChanged"/>
-                                <Button x:Name="ToggleButton" Style="{StaticResource Action}" HorizontalAlignment="Left"
-                                        Margin="0,16,0,0" Click="ToggleCursor"/>
                             </StackPanel>
                         </Border>
                     </UniformGrid>
@@ -540,6 +563,8 @@
                             <RadioButton x:Name="CalibratedCorrection" Content="Calibrate correction" GroupName="CorrectionMode"
                                          Style="{StaticResource DarkRadio}" Margin="0,12,0,3" Checked="CorrectionModeChanged"/>
                             <RadioButton x:Name="ManualCorrection" Content="Manual curves" GroupName="CorrectionMode"
+                                         Style="{StaticResource DarkRadio}" Margin="0,3" Checked="CorrectionModeChanged"/>
+                            <RadioButton x:Name="CorrectionOff" Content="Correction off" GroupName="CorrectionMode"
                                          Style="{StaticResource DarkRadio}" Margin="0,3" Checked="CorrectionModeChanged"/>
                             <TextBlock Text="Mode and curve changes take effect after Apply. Calibration is saved immediately."
                                        Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,12,0,0"/>

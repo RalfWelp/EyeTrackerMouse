@@ -15,7 +15,8 @@ internal enum AppTheme
 internal enum GazeCorrectionMode
 {
     Calibrated,
-    Manual
+    Manual,
+    Off
 }
 
 internal sealed record OverlayProfile(
@@ -85,6 +86,7 @@ internal sealed record AppSettings
 {
     public required int Version { get; init; }
     public required Keys PauseKey { get; init; }
+    public Keys MoveKey { get; init; } = Keys.F9;
     public required bool Control { get; init; }
     public required bool Alt { get; init; }
     public required bool Shift { get; init; }
@@ -96,6 +98,10 @@ internal sealed record AppSettings
     public int ResumeWindowMs { get; init; } = 5000;
     public bool KeyboardClickEnabled { get; init; }
     public Keys ClickKey { get; init; } = Keys.F6;
+    public Keys GameRotateLeftKey { get; init; } = Keys.F14;
+    public Keys GameRotateRightKey { get; init; } = Keys.F16;
+    public Keys GameLeftClickKey { get; init; } = Keys.F17;
+    public Keys GameRightClickKey { get; init; } = Keys.F18;
     public bool UseKalman { get; init; } = true;
     public bool UseAdaptiveSmoothing { get; init; } = true;
     public bool UseVelocityDeadZone { get; init; } = true;
@@ -160,8 +166,8 @@ internal sealed record AppSettings
     public void Validate()
     {
         if (Version != 1) throw new InvalidDataException($"Unsupported configuration version: {Version}.");
-        if (!IsAllowedKey(PauseKey))
-            throw new InvalidDataException("Pause key must be F1-F12 (except F9), A-Z, or 0-9.");
+        if (!IsAllowedKey(PauseKey) || !IsAllowedKey(MoveKey))
+            throw new InvalidDataException("Direct-control keys must be F1-F24, A-Z, or 0-9.");
         if (!Enum.IsDefined(DefaultMode))
             throw new InvalidDataException("Invalid default movement mode.");
         if (!Enum.IsDefined(Theme))
@@ -173,9 +179,14 @@ internal sealed record AppSettings
         if (ResumeWindowMs < 1000 || ResumeWindowMs > 30000)
             throw new InvalidDataException("Automatic resume window must be between 1000 and 30000 ms.");
         if (!IsAllowedKey(ClickKey))
-            throw new InvalidDataException("Click key must be F1-F12 (except F9), A-Z, or 0-9.");
-        if (KeyboardClickEnabled && ClickKey == PauseKey)
-            throw new InvalidDataException("The click key must differ from the pause key.");
+            throw new InvalidDataException("Click key must be F1-F24, A-Z, or 0-9.");
+        if (new[] { PauseKey, MoveKey, ClickKey }.Distinct().Count() != 3)
+            throw new InvalidDataException("Pause, move and click keys must be different.");
+        Keys[] gameKeys = [GameRotateLeftKey, GameRotateRightKey, GameLeftClickKey, GameRightClickKey];
+        if (gameKeys.Any(key => !IsAllowedKey(key)) || gameKeys.Distinct().Count() != gameKeys.Length)
+            throw new InvalidDataException("Game Bridge rotation and click keys must be valid and different.");
+        if (gameKeys.Intersect(new[] { PauseKey, MoveKey, ClickKey }).Any())
+            throw new InvalidDataException("Game Bridge keys must differ from Direct Cursor Control keys.");
         if (new[] { KalmanProcessNoise, KalmanMeasurementNoise, AdaptiveProcessNoiseLow,
                     AdaptiveProcessNoiseMedium, AdaptiveProcessNoiseHigh, AdaptiveMeasurementNoiseLow,
                     AdaptiveMeasurementNoiseMedium, AdaptiveMeasurementNoiseHigh }.Any(value => value < 0.01m || value > 100m))
@@ -208,6 +219,6 @@ internal sealed record AppSettings
     }
 
     public static bool IsAllowedKey(Keys key) =>
-        (key >= Keys.F1 && key <= Keys.F12 && key != Keys.F9) ||
+        (key >= Keys.F1 && key <= Keys.F24) ||
         (key >= Keys.A && key <= Keys.Z) || (key >= Keys.D0 && key <= Keys.D9);
 }
