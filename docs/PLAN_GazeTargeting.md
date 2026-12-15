@@ -119,7 +119,34 @@ Sitzungsordner. Die spätere WPF-Hülle ist funktional mit der Anwendung
 verbunden. Status, Gaze Recorder, Game Bridge, General Settings und Visual Settings
 sind WPF-Seiten; auch Gaze Correction und seine interaktiven Kurvenvorschauen
 verwenden WPF. Backend und einige Dialoge verwenden weiterhin WinForms. Die
-vollständige WPF-Migration steht noch aus.
+vollständige WPF-Migration steht noch aus. Die Berechnung der manuellen
+Blickkorrektur, die Einstellungsübernahme mit Hotkey-/Speicher-Rollback,
+die Aufnahme-Session mit ihren Datenabonnements, deren Startprüfungen und der
+Aufnahme-Controller samt Bedienzustand und Start-/Stopp-Ablauf sowie die
+Frischeprüfung und Recovery-Zustandssteuerung für Trackingdaten sind aus der
+Oberfläche herausgelöst. Für die Game Bridge liegen Blickauswahl,
+Hotkey-Registrierung, Interaktionssperren und geprüfte Zielaktionen in einem
+gemeinsamen, vom WinForms-Control unabhängigen Auswahl-Controller. Ein
+weiterer Controller verwaltet den Game-Bridge-Listener, dessen Status und
+die Aufnahmesperre. Das Hauptfenster erzeugt und verwaltet diesen Controller;
+das Game-Bridge-Control erhält ihn von außen und kann abgelöst werden, ohne
+den Listener zu beenden. Dabei werden Auswahl und Zielklicks sicher gestoppt.
+Aufnahme und Tracking greifen auf die Controller statt auf das
+Game-Bridge-Control zu. Listener-, Overlay- und Aufnahmeänderungen werden
+vom Controller veröffentlicht, sodass das Control auch bei externen Aktionen
+seine Anzeige synchronisiert. Sichtbarkeit und gedrosselte Snapshots der
+Diagnoseliste verwaltet ebenfalls der Controller; beide Oberflächen abonnieren
+denselben Zustand. Die WPF-Seite startet und
+stoppt den Listener, schaltet das Test-Overlay sowie die Auswahl und
+Zielklicks direkt über den Controller; Listenerfehler erscheinen in einem
+WPF-Dialog. Auswahl-Hotkeys verwenden ein eigenständiges Windows-Nachrichtenfenster
+statt des Handles des WinForms-Controls; bei dessen Verlust werden Auswahl
+und simulierte Eingaben gestoppt.
+Das Fenster bindet weiterhin Aufnahme, Tracking und Game Bridge aneinander.
+Ein vom Control unabhängiger Game-Bridge-Ablauf koordiniert Timer, Hotkeys,
+Overlays und Diagnoseaktualisierung. Er verwendet noch einen WinForms-Timer
+und WinForms-Overlays; Statustexte, Teile der Dialoge, der Anwendungslebenszyklus
+und die Navigation liegen noch in der eingebetteten WinForms-Oberfläche.
 
 Der Entwurf verwendet unter anderem Hintergrund `#11141C`, Seitenleiste
 `#191E27`, Karten `#222832`, helle Schrift `#F3F4F7` und den goldgelben
@@ -250,6 +277,24 @@ dem Zielsystem geprüft sind.
 - [ ] Bestehende Oberfläche vollständig nach WPF migrieren und die Titelleiste
   an das gewählte Schema anpassen; bestehende Windows-Funktionen und
   Sicherheitsmechanismen beibehalten.
+  - [x] Aufnahme- und Game-Bridge-Kern, Sicherheitszustände und
+    Einstellungen schrittweise von WinForms-Bedienelementen trennen;
+    Auswahl-Hotkeys über ein separates Nachrichtenfenster anbinden.
+  - [x] Game-Bridge-Aktualisierung, Hotkey-Verarbeitung und Overlay-Koordination
+    aus dem WinForms-Control herauslösen; Diagnosezustand ist gemeinsam.
+  - [ ] Game-Bridge-Status direkt an WPF anbinden sowie den WinForms-Timer
+    und die Overlay-Fenster migrieren oder als native Anteile abgrenzen.
+  - [ ] Beam-Verbindung, Tracking-Polling, Cursorsteuerung und ihre
+    Sicherheitsprüfungen aus dem Hauptfenster in gemeinsame Dienste verlagern.
+  - [ ] Navigation, Einstellungen, Aufnahme und geordnetes Schließen direkt
+    an gemeinsame Dienste anbinden; WPF ohne verstecktes WinForms-Hauptfenster
+    und ohne `WindowsFormsHost` starten. Den WinForms-Fallback erhalten.
+  - [ ] Verbleibende Kalibrierungsoberflächen, Dialoge und Overlays nach WPF
+    migrieren oder notwendige native Windows-Anteile ausdrücklich abgrenzen;
+    klickdurchlässige Overlays und Hotkeys dabei funktional erhalten.
+  - [ ] Gezielte automatisierte Tests und abschließende Praxistests mit
+    Tracker, Spiel, Hotkeys, verschiedenen DPI-Werten und Schließen während
+    aktiver Aufnahme durchführen.
 - [ ] Die gesamte Benutzeroberfläche einschließlich Dialogen und
   Fehlermeldungen auf Englisch, Deutsch, Spanisch und Französisch anbieten;
   Sprachwahl speichern und in allen vier Sprachen prüfen.

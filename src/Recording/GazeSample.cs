@@ -1,5 +1,11 @@
 namespace EyeTrackerMouse;
 
+internal interface IGazeRecordingSource
+{
+    event Action<GazeSample>? SampleReceived;
+    event Action<GazeStatusSample>? StatusChanged;
+}
+
 internal sealed record GazeHeadPoseSample(
     string Confidence,
     ulong TrackSessionUid,

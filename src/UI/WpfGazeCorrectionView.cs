@@ -84,7 +84,7 @@ public sealed class WpfGazeCorrectionView : FrameworkElement
             for (int i = 0; i <= 100; i++)
             {
                 double x = i / 100.0;
-                var point = PlotPoint(x, GazeCorrectionView.Multiplier(x, leftGain, rightGain, expo) - 1);
+                var point = PlotPoint(x, ManualGazeCorrection.Multiplier(x, leftGain, rightGain, expo) - 1);
                 if (i == 0) context.BeginFigure(point, false, false);
                 else context.LineTo(point, true, false);
             }

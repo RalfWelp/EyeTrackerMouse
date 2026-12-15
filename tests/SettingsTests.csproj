@@ -10,19 +10,36 @@
     <Compile Remove="WpfRecorderTests\**\*.cs" />
     <Compile Include="..\src\Settings\AppSettings.cs" Link="AppSettings.cs" />
     <Compile Include="..\src\Settings\SettingsStore.cs" Link="SettingsStore.cs" />
+    <Compile Include="..\src\Settings\SettingsTransaction.cs" Link="SettingsTransaction.cs" />
     <Compile Include="..\src\Input\WindowsInput.cs" Link="WindowsInput.cs" />
     <Compile Include="..\src\Input\TimedMouseClick.cs" Link="TimedMouseClick.cs" />
     <Compile Include="..\src\UI\SettingsForm.cs" Link="SettingsForm.cs" />
     <Compile Include="..\src\UI\ThemeManager.cs" Link="ThemeManager.cs" />
     <Compile Include="..\src\Tracking\TrackingRecovery.cs" Link="TrackingRecovery.cs" />
+    <Compile Include="..\src\Tracking\CursorControlState.cs" Link="CursorControlState.cs" />
+    <Compile Include="..\src\Tracking\TrackingFreshness.cs" Link="TrackingFreshness.cs" />
     <Compile Include="..\src\Input\KeyboardClick.cs" Link="KeyboardClick.cs" />
     <Compile Include="..\src\Calibration\CalibrationModel.cs" Link="CalibrationModel.cs" />
     <Compile Include="..\src\Calibration\CalibrationForm.cs" Link="CalibrationForm.cs" />
     <Compile Include="..\src\Calibration\GazeCalibrationOverlayForm.cs" Link="GazeCalibrationOverlayForm.cs" />
     <Compile Include="..\src\Calibration\GazeCorrectionView.cs" Link="GazeCorrectionView.cs" />
+    <Compile Include="..\src\Calibration\ManualGazeCorrection.cs" Link="ManualGazeCorrection.cs" />
     <Compile Include="..\src\Recording\GazeSample.cs" Link="GazeSample.cs" />
     <Compile Include="..\src\Recording\GazeRecorder.cs" Link="GazeRecorder.cs" />
+    <Compile Include="..\src\Recording\RecordingSession.cs" Link="RecordingSession.cs" />
+    <Compile Include="..\src\Recording\RecordingStartGuard.cs" Link="RecordingStartGuard.cs" />
+    <Compile Include="..\src\Recording\RecorderState.cs" Link="RecorderState.cs" />
+    <Compile Include="..\src\Recording\RecordingController.cs" Link="RecordingController.cs" />
     <Compile Include="..\src\GameBridge\GameBridge.cs" Link="GameBridge.cs" />
+    <Compile Include="..\src\GameBridge\GameGazeSelection.cs" Link="GameGazeSelection.cs" />
+    <Compile Include="..\src\GameBridge\GameInteractionState.cs" Link="GameInteractionState.cs" />
+    <Compile Include="..\src\GameBridge\GameBridgeSelectionController.cs" Link="GameBridgeSelectionController.cs" />
+    <Compile Include="..\src\GameBridge\GameBridgeController.cs" Link="GameBridgeController.cs" />
+    <Compile Include="..\src\GameBridge\GameBridgeRuntime.cs" Link="GameBridgeRuntime.cs" />
+    <Compile Include="..\src\GameBridge\GameSelectionHotkeys.cs" Link="GameSelectionHotkeys.cs" />
+    <Compile Include="..\src\GameBridge\GameSelectionHotkeyWindow.cs" Link="GameSelectionHotkeyWindow.cs" />
+    <Compile Include="..\src\GameBridge\GameTargetActions.cs" Link="GameTargetActions.cs" />
+    <Compile Include="..\src\GameBridge\WindowsGameTargetEnvironment.cs" Link="WindowsGameTargetEnvironment.cs" />
     <Compile Include="..\src\GameBridge\GameBridgeView.cs" Link="GameBridgeView.cs" />
     <Compile Include="..\src\GameBridge\GameBridgeOverlay.cs" Link="GameBridgeOverlay.cs" />
     <Compile Include="..\src\GameBridge\SelectionOverlay.cs" Link="SelectionOverlay.cs" />

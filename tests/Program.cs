@@ -14,6 +14,11 @@ string profile = Path.Combine(directory, "profile.json");
 Directory.CreateDirectory(directory);
 try
 {
+    SettingsTransactionTests.Run();
+    GameSelectionHotkeyTests.Run();
+    GameBridgeControllerTests.Run();
+    GameBridgeSelectionControllerTests.Run();
+    GameTargetActionTests.Run();
     AppSettings original = AppSettings.CreateDefault() with
     {
         PauseKey = Keys.F7, MoveKey = Keys.F10, Control = true, Shift = true,
@@ -290,6 +295,7 @@ try
         "session", 1, "test-session", DateTimeOffset.UtcNow, Stopwatch.Frequency,
         Stopwatch.GetTimestamp(), "ReceivingTrackingData", new Rectangle(0, 0, 1920, 1080),
         AppSettings.CreateDefault(), null);
+    await RecordingSessionTests.Run(Path.Combine(directory, "session-tests"), recordingMetadata);
     GazeRecorder recorder = await GazeRecorder.StartAsync(recordingDirectory, recordingMetadata);
     for (int i = 1; i <= 3; i++)
     {
@@ -422,6 +428,35 @@ try
     var aim = new GameAim("card-play-1", "AnyEnemy", [target, third]);
     var aimingSnapshot = selectionSnapshot with { Aim = aim };
     GameBridge.Validate(aimingSnapshot);
+    var gazeSelection = new GameGazeSelection(1000);
+    gazeSelection.Update(selectionSnapshot, 1000);
+    gazeSelection.AddGaze(new PointF(100, 100), FixationConfidence.High, 1100);
+    gazeSelection.AddGaze(new PointF(100, 100), FixationConfidence.High, 1150);
+    gazeSelection.AddGaze(new PointF(100, 100), FixationConfidence.High, 1200);
+    gazeSelection.Update(selectionSnapshot, 1200);
+    Check(gazeSelection.Current is { Node.Id: "other" } && gazeSelection.LastGazeTicks == 1200,
+        "game gaze selection uses a stable fresh fixation");
+    gazeSelection.Update(aimingSnapshot, 1200);
+    Check(gazeSelection.Current is { Node.Id: "target" } && gazeSelection.LastGazeTicks == 1200 &&
+          ReferenceEquals(gazeSelection.Snapshot, aimingSnapshot),
+        "entering card aim keeps the fixation and uses the new target snapshot");
+    gazeSelection.Update(aimingSnapshot with { Aim = aim with { TargetType = "AnyAlly" } }, 1200);
+    Check(gazeSelection.Current == null, "unsupported aiming disables game target selection");
+    gazeSelection.Update(aimingSnapshot, 1200);
+    gazeSelection.Update(aimingSnapshot, 1400);
+    Check(gazeSelection.Current != null, "game gaze is fresh at the 200 ms boundary");
+    gazeSelection.Update(aimingSnapshot, 1401);
+    Check(gazeSelection.Current == null && gazeSelection.Snapshot == null && gazeSelection.LastGazeTicks == 0,
+        "stale game gaze clears target selection");
+    gazeSelection.AddGaze(new PointF(100, 100), FixationConfidence.Low, 1402);
+    Check(gazeSelection.LastGazeTicks == 0 && gazeSelection.Current == null,
+        "low-confidence game gaze cannot restore selection");
+    gazeSelection.AddGaze(new PointF(100, 100), FixationConfidence.High, 1403);
+    gazeSelection.Update(aimingSnapshot with { Screen = "other" }, 1403);
+    Check(gazeSelection.Current == null && gazeSelection.LastGazeTicks == 0,
+        "game screen change requires new gaze");
+    gazeSelection.ClearContext();
+    Check(gazeSelection.Screen == null, "losing the game context clears its screen");
     selector.Reset();
     selector.Update(aimingSnapshot with { Nodes = aim.Targets }, fixationA);
     Check(selector.Current is { Node.Id: "target", Count: 2 },
@@ -778,21 +813,21 @@ try
               bridgeSummary.RootElement.GetProperty("gameClicksWritten").GetInt64() == 3,
             "received UDP game events are persisted with final counts");
     }
-    Check(GazeCorrectionView.Multiplier(0.5, 200, 200, 100) == 1 &&
-          GazeCorrectionView.Multiplier(0, 200, 200, 100) == 2 &&
-          GazeCorrectionView.Multiplier(1, 200, 200, 100) == 2,
+    Check(ManualGazeCorrection.Multiplier(0.5, 200, 200, 100) == 1 &&
+          ManualGazeCorrection.Multiplier(0, 200, 200, 100) == 2 &&
+          ManualGazeCorrection.Multiplier(1, 200, 200, 100) == 2,
         "manual gain is 1.0 at centre and reaches its endpoint multiplier");
-    double innerExpoIncrease = GazeCorrectionView.Multiplier(0.75, 200, 200, 100) -
-                               GazeCorrectionView.Multiplier(0.5, 200, 200, 100);
-    double outerExpoIncrease = GazeCorrectionView.Multiplier(0.9, 200, 200, 100) -
-                               GazeCorrectionView.Multiplier(0.75, 200, 200, 100);
+    double innerExpoIncrease = ManualGazeCorrection.Multiplier(0.75, 200, 200, 100) -
+                               ManualGazeCorrection.Multiplier(0.5, 200, 200, 100);
+    double outerExpoIncrease = ManualGazeCorrection.Multiplier(0.9, 200, 200, 100) -
+                               ManualGazeCorrection.Multiplier(0.75, 200, 200, 100);
     Check(outerExpoIncrease > innerExpoIncrease &&
-          GazeCorrectionView.Multiplier(0.75, 200, 200, 100) <
-          GazeCorrectionView.Multiplier(0.75, 200, 200, 0),
+          ManualGazeCorrection.Multiplier(0.75, 200, 200, 100) <
+          ManualGazeCorrection.Multiplier(0.75, 200, 200, 0),
         "expo makes gain increase more sharply toward the edge");
-    Check(Math.Abs(GazeCorrectionView.MapPosition(0, 200, 200, 0) + 0.5) < 1e-10 &&
-          Math.Abs(GazeCorrectionView.MapPosition(1, 200, 200, 0) - 1.5) < 1e-10 &&
-          GazeCorrectionView.MapPosition(0.5, 200, 200, 100) == 0.5,
+    Check(Math.Abs(ManualGazeCorrection.MapPosition(0, 200, 200, 0) + 0.5) < 1e-10 &&
+          Math.Abs(ManualGazeCorrection.MapPosition(1, 200, 200, 0) - 1.5) < 1e-10 &&
+          ManualGazeCorrection.MapPosition(0.5, 200, 200, 100) == 0.5,
         "gain maps around the fixed centre and permits positions beyond 0–100%");
     var manualSettings = original with
     {
@@ -800,13 +835,13 @@ try
         ManualYLeftGainPercent = 125, ManualYRightGainPercent = 200, ManualYExpo = 100
     };
     var manualScreen = new Rectangle(-1000, 100, 1001, 801);
-    PointF mapped = GazeCorrectionView.CorrectManual(new PointF(-750, 300), manualScreen, manualSettings);
+    PointF mapped = ManualGazeCorrection.Correct(new PointF(-750, 300), manualScreen, manualSettings);
     Check(Math.Abs(mapped.X - -875) < 0.01 && Math.Abs(mapped.Y - 296.875) < 0.01,
         "manual correction maps each axis independently with screen origin");
-    Check(GazeCorrectionView.CorrectManual(new PointF(-1000, 900), manualScreen, manualSettings) ==
+    Check(ManualGazeCorrection.Correct(new PointF(-1000, 900), manualScreen, manualSettings) ==
           new PointF(-1000, 900),
         "manual gain clamps amplified output to the active screen");
-    Check(GazeCorrectionView.CorrectManual(new PointF(10, 500), manualScreen, manualSettings) == new PointF(10, 500),
+    Check(ManualGazeCorrection.Correct(new PointF(10, 500), manualScreen, manualSettings) == new PointF(10, 500),
         "manual correction leaves other screens unchanged");
     var window = new CalibrationSampleWindow();
     for (int i = 0; i < 4; i++) window.Add(1000 + i * 10, new PointF(i, i * 2));
@@ -877,6 +912,60 @@ try
           loadedCalibration.Correct(probe) == corrected,
         "calibration round-trip and display matching");
     File.Delete(calibrationPath);
+    var freshness = new TrackingFreshness(-1);
+    Check(!freshness.IsFresh(1000, 500) && !freshness.Observe(-1, 1000), "tracking freshness starts empty");
+    Check(freshness.Observe(10, 1000) && freshness.LastSampleAt == 1000 &&
+          freshness.IsFresh(1500, 500) && !freshness.IsFresh(1501, 500), "tracking freshness timeout boundary");
+    Check(!freshness.Observe(10, 2000) && !freshness.IsFresh(2000, 500), "repeated sample does not refresh tracking");
+    freshness.Invalidate();
+    Check(!freshness.Observe(10, 2001) && !freshness.IsFresh(2001, 500), "lost sample cannot restore tracking");
+    Check(freshness.Observe(11, 2002) && freshness.IsFresh(2002, 500), "new sample restores tracking");
+    freshness.Reset();
+    Check(!freshness.IsFresh(2002, 500) && freshness.Observe(11, 2003), "reconnect resets tracking timestamps");
+    freshness.Reset();
+    Check(freshness.Inspect(-1, false, false, 3000, 500).Status == TrackingSampleStatus.NotReceiving &&
+          freshness.Inspect(-1, false, true, 3000, 500).Status == TrackingSampleStatus.Lost,
+        "tracking monitor distinguishes missing reception and lost gaze");
+    TrackingSampleResult initialSample = freshness.Inspect(1, true, true, 3000, 500);
+    Check(initialSample.Status == TrackingSampleStatus.New && !initialSample.WasFresh &&
+          freshness.Inspect(1, true, true, 3500, 500).Status == TrackingSampleStatus.Unchanged &&
+          freshness.Inspect(1, true, true, 3501, 500).Status == TrackingSampleStatus.Stale,
+        "tracking monitor distinguishes fresh, unchanged and stale samples");
+    Check(freshness.Inspect(1, true, true, 3502, 500).Status == TrackingSampleStatus.Stale &&
+          freshness.Inspect(2, true, true, 3503, 500) is { Status: TrackingSampleStatus.New, WasFresh: false } &&
+          freshness.Inspect(3, true, true, 3504, 500) is { Status: TrackingSampleStatus.New, WasFresh: true },
+        "tracking monitor requires a new sample after loss");
+    int filterResets = 0, releaseAttempts = 0;
+    bool releaseSucceeds = true;
+    long recoveryNow = 1000;
+    var cursorControl = new CursorControlState(() => filterResets++, () => { releaseAttempts++; return releaseSucceeds; }, () => recoveryNow);
+    Check(!cursorControl.Enabled && !cursorControl.WaitingForResume, "cursor control starts paused");
+    Check(cursorControl.TryEnable(false, false, false, false, false, true) == CursorEnableResult.Blocked &&
+          cursorControl.TryEnable(true, true, false, false, false, true) == CursorEnableResult.Blocked &&
+          cursorControl.TryEnable(true, false, true, false, false, true) == CursorEnableResult.Blocked &&
+          cursorControl.TryEnable(true, false, false, true, false, true) == CursorEnableResult.Blocked &&
+          cursorControl.TryEnable(true, false, false, false, true, true) == CursorEnableResult.Blocked &&
+          cursorControl.TryEnable(true, false, false, false, false, false) == CursorEnableResult.NoFreshGaze &&
+          !cursorControl.Enabled && filterResets == 0, "cursor safety gates reject unsafe activation");
+    cursorControl.TryEnable(true, false, false, false, false, true);
+    Check(cursorControl.Enabled && filterResets == 1, "enabling cursor control resets its filter");
+    Check(cursorControl.StartRecovery() && !cursorControl.Enabled && cursorControl.WaitingForResume &&
+          releaseAttempts == 1, "tracking loss pauses cursor and releases click before recovery");
+    Check(cursorControl.TryEnable(true, false, false, false, false, true) == CursorEnableResult.Blocked,
+        "cursor cannot be manually enabled while automatic recovery is waiting");
+    Check(cursorControl.Resume(6000, 5000) && cursorControl.Enabled && !cursorControl.WaitingForResume,
+        "fresh tracking resumes cursor within recovery window");
+    recoveryNow = 7000;
+    cursorControl.StartRecovery();
+    Check(cursorControl.RecoveryExpired(12001, 5000) && !cursorControl.Resume(12001, 5000) &&
+          !cursorControl.Enabled && !cursorControl.WaitingForResume, "expired recovery stays paused");
+    cursorControl.TryEnable(true, false, false, false, false, true);
+    releaseSucceeds = false;
+    recoveryNow = 13000;
+    Check(!cursorControl.StartRecovery() && !cursorControl.Enabled && !cursorControl.WaitingForResume,
+        "failed mouse release prevents automatic recovery");
+    releaseSucceeds = true;
+    Check(cursorControl.Pause() && !cursorControl.Enabled, "pausing retries a failed mouse release");
     var recovery = new TrackingRecovery();
     Check(!recovery.Waiting && !recovery.CanResume(100, 5000), "recovery starts paused");
     recovery.Start(1000);
@@ -1004,6 +1093,8 @@ try
     {
         try
         {
+            GameSelectionHotkeyWindowTests.Run();
+            GameBridgeRuntimeTests.Run();
             using var form = new SettingsForm(AppSettings.CreateDefault(), _ => null);
             Check(form.BackColor == Color.FromArgb(30, 30, 30), "settings starts dark");
             Check(FindControl(form, "Theme") != null && FindControl(form, "Apply") != null &&
@@ -1068,49 +1159,62 @@ try
             ThemeManager.Apply(form, AppTheme.Dark);
             Check(form.BackColor == Color.FromArgb(30, 30, 30), "dark theme applied");
 
-            using (var selectionView = new GameBridgeView())
+            using (var bridgeController = GameBridgeController.CreateWindows(() => new GameBridge(0)))
+            using (var hotkeyWindow = new GameSelectionHotkeyWindow(bridgeController.Selection))
+            using (var runtime = new GameBridgeRuntime(bridgeController, hotkeyWindow))
+            using (var selectionView = new GameBridgeView(bridgeController, runtime, hotkeyWindow))
             {
-                var gazeField = typeof(GameBridgeView).GetField("lastGazeTicks", flags)!;
-                var detector = (FixationDetector)typeof(GameBridgeView).GetField("fixationDetector", flags)!.GetValue(selectionView)!;
-                long sampleTime = Stopwatch.GetTimestamp();
-                detector.Add(new FixationInput(sampleTime, 100, 100, FixationConfidence.High));
-                detector.Add(new FixationInput(sampleTime + Stopwatch.Frequency / 20, 100, 100, FixationConfidence.High));
-                detector.Add(new FixationInput(sampleTime + Stopwatch.Frequency / 10, 100, 100, FixationConfidence.High));
-                gazeField.SetValue(selectionView, sampleTime);
-                typeof(GameBridgeView).GetMethod("ResetForAimChange", flags)!.Invoke(selectionView, ["card-play"]);
-                Check(detector.Current != null && (long)gazeField.GetValue(selectionView)! == sampleTime &&
-                      (string?)typeof(GameBridgeView).GetField("selectionAimId", flags)!.GetValue(selectionView) == "card-play",
-                    "entering card aim keeps the current fixation and fresh-gaze timestamp");
-                var clickRequestedField = typeof(GameBridgeView).GetField("clicksRequested", flags)!;
+                var toggleListener = typeof(GameBridgeView).GetMethod("ToggleListener", flags)!;
+                toggleListener.Invoke(selectionView, null);
+                Check(bridgeController.ActiveBridge != null && selectionView.ListenerText == "Stop listening",
+                    "WinForms listener action starts the shared controller");
+                var selectionController = (GameBridgeSelectionController)typeof(GameBridgeView).GetField("selection", flags)!.GetValue(selectionView)!;
                 var clickButton = (Button)typeof(GameBridgeView).GetField("clickToggle", flags)!.GetValue(selectionView)!;
-                Check(!(bool)clickRequestedField.GetValue(selectionView)! && !clickButton.Enabled,
-                    "target clicks are opt-in");
-                typeof(GameBridgeView).GetProperty("SelectionRequested")!.SetValue(selectionView, true);
-                clickRequestedField.SetValue(selectionView, true);
-                selectionView.SetRecording(true);
-                Check(!(bool)clickRequestedField.GetValue(selectionView)! && !clickButton.Enabled,
-                    "starting a passive recording disables target clicks");
+                selectionController.ToggleClicks(IntPtr.Zero);
+                Check(!selectionController.ClicksRequested && !clickButton.Enabled, "target clicks are opt-in");
+                typeof(GameBridgeView).GetMethod("ToggleSelection", flags)!.Invoke(selectionView, null);
                 typeof(GameBridgeView).GetMethod("ToggleClicks", flags)!.Invoke(selectionView, null);
-                Check(!(bool)clickRequestedField.GetValue(selectionView)!, "target clicks cannot be enabled during a passive recording");
-                selectionView.SetRecording(false);
-                Check(!(bool)clickRequestedField.GetValue(selectionView)! && clickButton.Enabled,
+                bridgeController.SetRecording(true);
+                toggleListener.Invoke(selectionView, null);
+                Check(!selectionController.ClicksRequested && !clickButton.Enabled,
+                    "starting a passive recording disables target clicks");
+                Check(bridgeController.ActiveBridge != null, "WinForms listener remains running during recording");
+                Check(!selectionView.ClickAvailable, "target clicks cannot be enabled during a passive recording");
+                bridgeController.SetRecording(false);
+                Check(!selectionController.ClicksRequested && clickButton.Enabled,
                     "ending recording requires explicit re-enabling of target clicks");
+                typeof(GameBridgeView).GetMethod("ToggleClicks", flags)!.Invoke(selectionView, null);
+                typeof(GameBridgeView).GetMethod("ToggleSelection", flags)!.Invoke(selectionView, null);
+                Check(!selectionController.ClicksRequested && !selectionController.SelectionRequested,
+                    "stopping selection also disables target clicks");
+                toggleListener.Invoke(selectionView, null);
+                Check(bridgeController.ActiveBridge == null && selectionView.ListenerText == "Start listening",
+                    "WinForms listener action stops the shared controller");
             }
 
-            using (var gameView = new GameBridgeView())
+            using (var bridgeController = GameBridgeController.CreateWindows(() => new GameBridge(0)))
+            using (var hotkeyWindow = new GameSelectionHotkeyWindow(bridgeController.Selection))
+            using (var runtime = new GameBridgeRuntime(bridgeController, hotkeyWindow))
+            using (var gameView = new GameBridgeView(bridgeController, runtime, hotkeyWindow))
             using (var sender = new UdpClient())
             {
-                var testBridge = new GameBridge(0);
-                typeof(GameBridgeView).GetField("bridge", flags)!.SetValue(gameView, testBridge);
+                bridgeController.Start();
+                Check(gameView.ListenerText == "Stop listening" && gameView.OverlayAvailable &&
+                      gameView.SelectionAvailable,
+                    "game view responds to listener startup outside the control");
+                bridgeController.ToggleOverlay();
+                Check(gameView.OverlayText == "Hide test overlay",
+                    "game view responds to overlay changes outside the control");
+                var testBridge = bridgeController.ActiveBridge!;
                 byte[] packet = Encoding.UTF8.GetBytes("""{"k":"ui","screen":"combat","win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1},"nodes":[{"id":"card_3","cls":"Card","rect":[640,720,180,260],"z":12,"enabled":true,"hovered":false,"flags":{"playable":true}}]}""");
                 sender.Send(packet, packet.Length, new IPEndPoint(IPAddress.Loopback, testBridge.Port));
                 Check(SpinWait.SpinUntil(() => testBridge.State.Snapshots == 1, 3000),
                     "game bridge UI receives test snapshot");
                 typeof(GameBridgeView).GetMethod("RefreshState", flags)!.Invoke(gameView, null);
                 var list = FindControlOfType<ListView>(gameView)!;
-                Check(!gameView.DiagnosticsVisible && list.Items.Count == 0,
+                Check(!bridgeController.DiagnosticsVisible && list.Items.Count == 0,
                     "game bridge element list starts hidden and is not populated");
-                gameView.SetDiagnosticsVisible(true);
+                bridgeController.SetDiagnosticsVisible(true);
                 Check(list.Items.Count == 1 && list.Items[0].Text == "card_3" &&
                       list.Items[0].SubItems[6].Text.Contains("playable", StringComparison.Ordinal),
                     "game bridge UI displays received element and flags");
@@ -1119,15 +1223,63 @@ try
                 sender.Send(changed, changed.Length, new IPEndPoint(IPAddress.Loopback, testBridge.Port));
                 Check(SpinWait.SpinUntil(() => testBridge.State.Snapshots == 2, 3000),
                     "game bridge UI receives updated snapshot");
-                typeof(GameBridgeView).GetField("nextDiagnosticsUpdate", flags)!.SetValue(gameView, 0L);
+                typeof(GameBridgeController).GetField("nextDiagnosticsUpdate", flags)!.SetValue(bridgeController, 0L);
                 typeof(GameBridgeView).GetMethod("RefreshState", flags)!.Invoke(gameView, null);
                 Check(ReferenceEquals(existingRow, list.Items[0]) &&
                       list.Items[0].SubItems[2].Text.StartsWith("650", StringComparison.Ordinal) &&
                       list.Items[0].SubItems[6].Text.Contains("false", StringComparison.Ordinal),
                     "game bridge updates rows in place without rebuilding the list");
-                gameView.SetDiagnosticsVisible(false);
-                Check(!gameView.DiagnosticsVisible && list.Items.Count == 0,
+                int diagnosticChanges = 0;
+                bridgeController.DiagnosticsChanged += (_, _) => diagnosticChanges++;
+                bridgeController.Stop();
+                Check(gameView.ListenerText == "Start listening" && !gameView.OverlayAvailable &&
+                      !gameView.SelectionAvailable && !gameView.ClickAvailable &&
+                      bridgeController.DiagnosticsSnapshot == null && list.Items.Count == 0 && diagnosticChanges == 1,
+                    "external listener stop clears game controls and diagnostics");
+                bridgeController.SetDiagnosticsVisible(false);
+                Check(!bridgeController.DiagnosticsVisible && list.Items.Count == 0,
                     "game bridge element list can be hidden");
+            }
+
+            using (var bridgeController = GameBridgeController.CreateWindows(() => new GameBridge(0)))
+            using (var hotkeyWindow = new GameSelectionHotkeyWindow(bridgeController.Selection))
+            using (var runtime = new GameBridgeRuntime(bridgeController, hotkeyWindow))
+            {
+                bridgeController.Start();
+                bridgeController.ToggleOverlay();
+                GameBridge bridge = bridgeController.ActiveBridge!;
+                int port = bridge.Port;
+                var firstView = new GameBridgeView(bridgeController, runtime, hotkeyWindow);
+                var gameSettings = AppSettings.CreateDefault() with { GameRotateLeftKey = Keys.F10 };
+                firstView.SetSettings(gameSettings);
+                int disposedViewChanges = 0;
+                firstView.UiChanged += (_, _) => disposedViewChanges++;
+                bridgeController.Selection.ToggleSelection(IntPtr.Zero);
+                bridgeController.Selection.ToggleClicks(IntPtr.Zero);
+                firstView.Dispose();
+                int changesAfterDispose = disposedViewChanges;
+                Check(ReferenceEquals(bridgeController.ActiveBridge, bridge) &&
+                      !bridgeController.Selection.SelectionRequested && !bridgeController.Selection.ClicksRequested,
+                    "disposing the game view stops selection without disposing the listener");
+                bridgeController.SetRecording(true);
+                Check(disposedViewChanges == changesAfterDispose,
+                    "disposed game view no longer observes recording changes");
+                using (var secondView = new GameBridgeView(bridgeController, runtime, hotkeyWindow))
+                {
+                    Check(secondView.ListenerText == "Stop listening" && !secondView.ListenerAvailable &&
+                          secondView.OverlayText == "Hide test overlay" && secondView.OverlayAvailable &&
+                          !secondView.ClickAvailable && ReferenceEquals(bridgeController.Settings, gameSettings),
+                        "reattached game view retains settings, listener, overlay and recording lock");
+                    bridgeController.SetRecording(false);
+                    Check(secondView.ListenerAvailable && !secondView.ClickAvailable,
+                        "reattached game view updates after recording without enabling clicks");
+                }
+                Check(ReferenceEquals(bridgeController.ActiveBridge, bridge),
+                    "reattached game view does not own the listener");
+                runtime.Dispose();
+                bridgeController.Dispose();
+                using var rebound = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
+                Check(bridgeController.ActiveBridge == null, "controller disposal releases the listener port");
             }
 
             RectangleF overlayRect = GameBridgeOverlay.ToOverlayRectangle([-1750.5, 120.25, 100, 50], new Point(-1920, 0));

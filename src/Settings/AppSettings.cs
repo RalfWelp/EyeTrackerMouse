@@ -183,10 +183,23 @@ internal sealed record AppSettings
         if (new[] { PauseKey, MoveKey, ClickKey }.Distinct().Count() != 3)
             throw new InvalidDataException("Pause, move and click keys must be different.");
         Keys[] gameKeys = [GameRotateLeftKey, GameRotateRightKey, GameLeftClickKey, GameRightClickKey];
-        if (gameKeys.Any(key => !IsAllowedKey(key)) || gameKeys.Distinct().Count() != gameKeys.Length)
-            throw new InvalidDataException("Game Bridge rotation and click keys must be valid and different.");
-        if (gameKeys.Intersect(new[] { PauseKey, MoveKey, ClickKey }).Any())
-            throw new InvalidDataException("Game Bridge keys must differ from Direct Cursor Control keys.");
+        if (gameKeys.Any(key => !IsAllowedKey(key)))
+            throw new InvalidDataException("Game Bridge keys must be F1-F24, A-Z, or 0-9.");
+        (Keys Key, string Action)[] shortcuts =
+        [
+            (GameRotateLeftKey, "Rotate to previous candidate"),
+            (GameRotateRightKey, "Rotate to next candidate"),
+            (GameLeftClickKey, "Left-click target"),
+            (GameRightClickKey, "Right-click target"),
+            (PauseKey, "Pause / enable"),
+            (MoveKey, "Hold-to-move"),
+            (ClickKey, "Left-click / drag")
+        ];
+        for (int i = 0; i < gameKeys.Length; i++)
+            for (int j = i + 1; j < shortcuts.Length; j++)
+                if (shortcuts[i].Key == shortcuts[j].Key)
+                    throw new InvalidDataException(
+                        $"Key '{shortcuts[i].Key}' is assigned to both {shortcuts[i].Action} and {shortcuts[j].Action}. Choose different keys.");
         if (new[] { KalmanProcessNoise, KalmanMeasurementNoise, AdaptiveProcessNoiseLow,
                     AdaptiveProcessNoiseMedium, AdaptiveProcessNoiseHigh, AdaptiveMeasurementNoiseLow,
                     AdaptiveMeasurementNoiseMedium, AdaptiveMeasurementNoiseHigh }.Any(value => value < 0.01m || value > 100m))

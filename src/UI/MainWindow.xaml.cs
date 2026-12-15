@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Collections.ObjectModel;
+using System.Net.Sockets;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -39,7 +40,7 @@ public partial class MainWindow : Window
         legacyForm.CorrectionChanged += (_, _) => UpdateCorrection();
         legacyForm.SettingsChanged += (_, _) => RefreshOverlayProfiles();
         legacyForm.BridgeView.UiChanged += (_, _) => UpdateBridge();
-        legacyForm.BridgeView.DiagnosticsChanged += (_, _) => UpdateDiagnostics();
+        legacyForm.BridgeController.DiagnosticsChanged += (_, _) => UpdateDiagnostics();
         DiagnosticList.ItemsSource = diagnosticRows;
         DriftVariant.ItemsSource = legacyForm.RecorderVariants;
         ManualXPreviewHost.CurveChanged += (_, _) =>
@@ -117,7 +118,6 @@ public partial class MainWindow : Window
         bool showGame = backendReady && legacyForm.SelectedPageIndex == 3;
         bool showSettings = backendReady && legacyForm.SelectedPageIndex == 4 && !visualSelected;
         bool showVisual = backendReady && legacyForm.SelectedPageIndex == 4 && visualSelected;
-        if (showGame) legacyForm.BridgeView.EnsureMessageHandle();
         LegacyHost.Visibility = showStatus || showDirect || showCorrection || showRecorder || showGame || showSettings || showVisual ? Visibility.Hidden : Visibility.Visible;
         StatusPage.Visibility = showStatus ? Visibility.Visible : Visibility.Collapsed;
         DirectPage.Visibility = showDirect ? Visibility.Visible : Visibility.Collapsed;
@@ -362,7 +362,7 @@ public partial class MainWindow : Window
 
     private void UpdateDiagnostics()
     {
-        GameBridgeView bridge = legacyForm.BridgeView;
+        GameBridgeController bridge = legacyForm.BridgeController;
         DiagnosticsLabel.Text = bridge.DiagnosticsVisible ? "Hide element list" : "Show element list";
         DiagnosticList.Visibility = bridge.DiagnosticsVisible ? Visibility.Visible : Visibility.Collapsed;
         GameNode[] nodes = bridge.DiagnosticsSnapshot?.Nodes ?? [];
@@ -374,10 +374,40 @@ public partial class MainWindow : Window
         while (diagnosticRows.Count > nodes.Length) diagnosticRows.RemoveAt(diagnosticRows.Count - 1);
     }
 
-    private void ToggleBridge(object sender, RoutedEventArgs e) => legacyForm.BridgeView.ToggleListenerFromUi();
-    private void ToggleBridgeOverlay(object sender, RoutedEventArgs e) => legacyForm.BridgeView.ToggleOverlayFromUi();
-    private void ToggleBridgeSelection(object sender, RoutedEventArgs e) => legacyForm.BridgeView.ToggleSelectionFromUi();
-    private void ToggleBridgeClicks(object sender, RoutedEventArgs e) => legacyForm.BridgeView.ToggleClicksFromUi();
+    private void ToggleBridge(object sender, RoutedEventArgs e)
+    {
+        GameBridgeController bridge = legacyForm.BridgeController;
+        if (!backendReady || bridge.Selection.Recording) return;
+        if (bridge.ActiveBridge != null)
+        {
+            bridge.Stop();
+            return;
+        }
+        try { bridge.Start(); }
+        catch (SocketException ex) when (bridge.ActiveBridge == null)
+        {
+            new ErrorWindow(this, "Game bridge",
+                $"Could not listen on localhost:{GameBridge.DefaultPort}: {ex.Message}").ShowDialog();
+        }
+    }
+
+    private void ToggleBridgeOverlay(object sender, RoutedEventArgs e)
+    {
+        GameBridgeController bridge = legacyForm.BridgeController;
+        if (backendReady && bridge.ActiveBridge != null) bridge.ToggleOverlay();
+    }
+    private void ToggleBridgeSelection(object sender, RoutedEventArgs e)
+    {
+        GameBridgeController bridge = legacyForm.BridgeController;
+        if (backendReady && bridge.ActiveBridge != null) bridge.ToggleSelection();
+    }
+
+    private void ToggleBridgeClicks(object sender, RoutedEventArgs e)
+    {
+        GameBridgeController bridge = legacyForm.BridgeController;
+        if (backendReady && bridge.ActiveBridge != null &&
+            bridge.Selection.SelectionRequested && !bridge.Selection.Recording) bridge.ToggleClicks();
+    }
     private void PreviewProfileAction(object sender, RoutedEventArgs e) =>
         GameProfileMessage.Text = ReferenceEquals(sender, AddGameProfileButton)
             ? "Adding game profiles is not implemented yet. The current profile remains unchanged."
@@ -420,7 +450,7 @@ public partial class MainWindow : Window
         }
     }
     private void ToggleDiagnostics(object sender, RoutedEventArgs e) =>
-        legacyForm.BridgeView.SetDiagnosticsVisible(!legacyForm.BridgeView.DiagnosticsVisible);
+        legacyForm.BridgeController.SetDiagnosticsVisible(!legacyForm.BridgeController.DiagnosticsVisible);
 
     protected override void OnClosing(CancelEventArgs e)
     {

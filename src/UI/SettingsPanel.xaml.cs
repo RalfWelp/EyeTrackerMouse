@@ -249,7 +249,7 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
     {
         ShowMessage(message, true);
         var window = Window.GetWindow(this) ?? throw new InvalidOperationException("Settings window is unavailable.");
-        System.Windows.MessageBox.Show(window, message, "Configuration", MessageBoxButton.OK, MessageBoxImage.Error);
+        new ErrorWindow(window, "Configuration", message).ShowDialog();
     }
 
 }

@@ -19,6 +19,8 @@ internal sealed class MainForm : Form
     private readonly Button toggle = new() { Text = "Enable cursor control (F8)", AutoSize = true };
     private readonly Button reconnect = new() { Text = "Connect to Beam", AutoSize = true };
     private readonly TextBox recordingDirectory = new() { Width = 560 };
+    private readonly RecorderState recorderState = new(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "EyeTrackerMouse", "GazeRecordings"));
     private readonly CheckBox recordGame = new() { Text = "Include game snapshots and clicks (required for replay)", AutoSize = true, Checked = true };
     private readonly FlowLayoutPanel driftOptions = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
     private readonly Button browseRecordingDirectory = new() { Text = "Browse...", AutoSize = true };
@@ -48,16 +50,21 @@ internal sealed class MainForm : Form
     private SettingsForm? embeddedSettings;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 20 };
     private readonly CursorController cursor = new();
-    private readonly TrackingRecovery recovery = new();
+    private readonly CursorControlState cursorControl;
+    private readonly TrackingFreshness freshness = new(Constants.NullDataTimestamp);
     private readonly KeyboardClick keyboardClick;
+    private readonly SettingsTransaction settingsTransaction;
     private readonly Icon applicationIcon;
     private AppSettings settings = AppSettings.CreateDefault();
     private readonly string startupSettingsPath = SettingsStore.StartupPath;
     private BeamTrackingClient? tracking;
-    private BeamTrackingClient? recordingSource;
-    private GameBridge? recordingGameBridge;
-    private readonly GameBridgeView gameBridgeView = new();
-    private GazeRecorder? recorder;
+    private readonly RecordingController recordingController;
+    private readonly GameBridgeController gameBridgeController;
+    private readonly GameSelectionHotkeyWindow gameBridgeHotkeyWindow;
+    private readonly GameBridgeRuntime gameBridgeRuntime;
+    private GameBridge? recordingGameBridge => recordingController.GameSource as GameBridge;
+    private readonly GameBridgeView gameBridgeView;
+    private GazeRecorder? recorder => recordingController.Active;
     private Rectangle trackingBounds;
     private CalibrationForm? calibrationForm;
     private GazeCalibrationOverlayForm? overlayForm;
@@ -65,19 +72,15 @@ internal sealed class MainForm : Form
     private CalibrationModel? calibrationDraft;
     private bool calibrationDraftChanged;
     private long nextDisplayCheck;
-    private bool enabled;
     private bool hotkeyRegistered;
     private bool settingsOpen;
     private bool trackingFaulted;
-    private bool startingRecording;
-    private bool stoppingRecording;
+    private bool startingRecording => recordingController.Starting;
+    private bool stoppingRecording => recordingController.Stopping;
     private bool closingAfterRecordingStop;
     private Task? activeStartTask;
     private Task? activeStopTask;
     private int hotkeyId = 1;
-    private bool hadFreshSample;
-    private double lastTimestamp = Constants.NullDataTimestamp;
-    private long lastNewSampleAt;
     private StatusGazeSample? statusGaze;
 
     public MainForm()
@@ -88,6 +91,17 @@ internal sealed class MainForm : Form
             applicationIcon = (Icon)icon.Clone();
         Icon = applicationIcon;
         keyboardClick = new KeyboardClick(CanClick, OnKeyboardClickError);
+        cursorControl = new CursorControlState(cursor.Reset, ReleaseClick, () => Environment.TickCount64);
+        gameBridgeController = GameBridgeController.CreateWindows(() => new GameBridge());
+        gameBridgeHotkeyWindow = new GameSelectionHotkeyWindow(gameBridgeController.Selection);
+        gameBridgeRuntime = new GameBridgeRuntime(gameBridgeController, gameBridgeHotkeyWindow);
+        gameBridgeView = new GameBridgeView(gameBridgeController, gameBridgeRuntime, gameBridgeHotkeyWindow);
+        recordingController = new RecordingController(recorderState, gameBridgeController.SetRecording);
+        settingsTransaction = new SettingsTransaction(
+            (id, candidate) => WindowsInput.RegisterPauseHotkey(Handle, id, candidate),
+            id => WindowsInput.UnregisterPauseHotkey(Handle, id),
+            keyboardClick.Configure,
+            candidate => SettingsStore.Save(startupSettingsPath, candidate));
         Text = Program.ProductName;
         ClientSize = new Size(1600, 1000);
         StartPosition = FormStartPosition.CenterScreen;
@@ -118,7 +132,7 @@ internal sealed class MainForm : Form
         CreateCorrectionUi(correctionTab);
         CreateRecorderUi(recorderTab);
         gameTab.Controls.Add(gameBridgeView);
-        gameBridgeView.SelectionStarted += () => Pause("Cursor control paused for the passive candidate selection test.");
+        gameBridgeController.Selection.SelectionStarted += () => Pause("Cursor control paused for the passive candidate selection test.");
         embeddedSettings = new SettingsForm(settings, ApplySettings, true) { TopLevel = false, FormBorderStyle = FormBorderStyle.None, Dock = DockStyle.Fill };
         generalTab.Controls.Add(embeddedSettings);
         embeddedSettings.Show();
@@ -195,24 +209,28 @@ internal sealed class MainForm : Form
         }
         continuous.CheckedChanged += (_, _) => StatusChanged?.Invoke(this, EventArgs.Empty);
         hold.CheckedChanged += (_, _) => StatusChanged?.Invoke(this, EventArgs.Empty);
-        foreach (Control control in new Control[] { recordingDirectory, recordGame, driftOptions, startRecording, stopRecording, recordingStatus })
-        {
-            control.TextChanged += (_, _) => RecorderChanged?.Invoke(this, EventArgs.Empty);
-            control.EnabledChanged += (_, _) => RecorderChanged?.Invoke(this, EventArgs.Empty);
-        }
-
-        recordGame.CheckedChanged += (_, _) => RecorderChanged?.Invoke(this, EventArgs.Empty);
-        foreach (RadioButton option in driftOptions.Controls.OfType<RadioButton>())
-            option.CheckedChanged += (_, _) =>
-            {
-                if (option.Checked) RecorderChanged?.Invoke(this, EventArgs.Empty);
-            };
+        EnabledChanged += (_, _) => recorderState.Interactive = Enabled;
     }
 
     protected override void Dispose(bool disposing)
     {
-        base.Dispose(disposing);
-        if (disposing) applicationIcon?.Dispose();
+        try { base.Dispose(disposing); }
+        finally
+        {
+            if (disposing)
+            {
+                try { gameBridgeRuntime?.Dispose(); }
+                finally
+                {
+                    try { gameBridgeHotkeyWindow?.Dispose(); }
+                    finally
+                    {
+                        try { gameBridgeController?.Dispose(); }
+                        finally { applicationIcon?.Dispose(); }
+                    }
+                }
+            }
+        }
     }
 
     internal event EventHandler? PageChanged;
@@ -221,6 +239,7 @@ internal sealed class MainForm : Form
     internal event EventHandler? CorrectionChanged;
     internal event EventHandler? SettingsChanged;
     internal GameBridgeView BridgeView => gameBridgeView;
+    internal GameBridgeController BridgeController => gameBridgeController;
     internal AppSettings CurrentSettings => settings;
     internal string? ApplySettingsFromUi(AppSettings candidate)
     {
@@ -236,11 +255,11 @@ internal sealed class MainForm : Form
     internal string ActiveSettings => optionsStatus.Text;
     internal bool SdkConnected => tracking != null && !trackingFaulted;
     internal bool SdkFaulted => trackingFaulted;
-    internal bool CursorEnabled => enabled;
-    internal bool WaitingForResume => recovery.Waiting;
+    internal bool CursorEnabled => cursorControl.Enabled;
+    internal bool WaitingForResume => cursorControl.WaitingForResume;
     internal bool CalibrationAvailable => calibration != null;
     internal StatusGazeSample? CurrentGaze =>
-        SdkConnected && hadFreshSample && Environment.TickCount64 - lastNewSampleAt <= settings.TrackingTimeoutMs ? statusGaze : null;
+        SdkConnected && freshness.IsFresh(Environment.TickCount64, settings.TrackingTimeoutMs) ? statusGaze : null;
     internal string ToggleText => toggle.Text;
     internal bool ToggleAvailable => toggle.Enabled;
     internal bool ReconnectAvailable => reconnect.Enabled;
@@ -251,21 +270,20 @@ internal sealed class MainForm : Form
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal IWin32Window? RecorderDialogOwner { get; set; }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal string RecordingDirectory { get => recordingDirectory.Text; set => recordingDirectory.Text = value; }
+    internal string RecordingDirectory { get => recorderState.Directory; set => recorderState.Directory = value; }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal bool IncludeGame { get => recordGame.Checked; set => recordGame.Checked = value; }
-    internal bool IncludeGameAvailable => recordGame.Enabled;
-    internal bool DriftOptionsAvailable => driftOptions.Enabled;
-    internal bool StartRecordingAvailable => startRecording.Enabled;
-    internal bool StopRecordingAvailable => stopRecording.Enabled;
-    internal string RecorderStatus => recordingStatus.Text;
-    internal IReadOnlyList<RecorderVariantOption> RecorderVariants => driftOptions.Controls.OfType<RadioButton>()
-        .Select(option => new RecorderVariantOption((DriftVariant)option.Tag!, option.Text)).ToArray();
+    internal bool IncludeGame { get => recorderState.IncludeGame; set => recorderState.IncludeGame = value; }
+    internal bool IncludeGameAvailable => recorderState.Interactive && recorderState.OptionsEnabled;
+    internal bool DriftOptionsAvailable => recorderState.Interactive && recorderState.OptionsEnabled;
+    internal bool StartRecordingAvailable => recorderState.Interactive && recorderState.StartEnabled;
+    internal bool StopRecordingAvailable => recorderState.Interactive && recorderState.StopEnabled;
+    internal string RecorderStatus => recorderState.Status;
+    internal IReadOnlyList<RecorderVariantOption> RecorderVariants => RecorderState.Variants;
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal DriftVariant RecorderVariant
     {
-        get => (DriftVariant)driftOptions.Controls.OfType<RadioButton>().Single(option => option.Checked).Tag!;
-        set => driftOptions.Controls.OfType<RadioButton>().Single(option => (DriftVariant)option.Tag! == value).Checked = true;
+        get => recorderState.Variant;
+        set => recorderState.Variant = value;
     }
     internal Task StartRecordingFromUiAsync() => StartRecordingAsync();
     internal Task StopRecordingFromUiAsync() => StopRecordingAsync();
@@ -320,7 +338,6 @@ internal sealed class MainForm : Form
     internal void StartCalibrationFromUi() => OpenCalibration();
     internal void TestCorrectionFromUi() => OpenCalibrationOverlay();
 
-    internal sealed record RecorderVariantOption(DriftVariant Variant, string Label);
     internal sealed record StatusGazeSample(PointF Raw, PointF Corrected, TrackingConfidence Confidence, Rectangle Bounds);
 
     private void UpdateSettingsUi()
@@ -644,66 +661,14 @@ internal sealed class MainForm : Form
 
     private string? ApplySettings(AppSettings candidate)
     {
-        if (recordingGameBridge != null || startingRecording)
-            return "Stop the recording before applying settings.";
-        candidate.Validate();
-        if (keyboardClick.KeyHeld) return "Release the click key before applying settings.";
-        bool shortcutChanged = candidate.PauseKey != settings.PauseKey || candidate.Control != settings.Control ||
-                               candidate.Alt != settings.Alt || candidate.Shift != settings.Shift;
-        bool registerNew = shortcutChanged || !hotkeyRegistered;
-        int newId = hotkeyId == 1 ? 2 : 1;
-        if (registerNew && !WindowsInput.RegisterPauseHotkey(Handle, newId, candidate))
-            return $"Cannot register {candidate.Shortcut}. Choose a different shortcut; the previous settings remain active.";
-        bool clickChanged = candidate.KeyboardClickEnabled != settings.KeyboardClickEnabled ||
-                            candidate.ClickKey != settings.ClickKey ||
-                            candidate.KeyboardClickEnabled != keyboardClick.IsInstalled;
-        if (clickChanged)
-        {
-            try { keyboardClick.Configure(candidate.KeyboardClickEnabled, candidate.ClickKey); }
-            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
-            {
-                if (registerNew) WindowsInput.UnregisterPauseHotkey(Handle, newId);
-                try { keyboardClick.Configure(settings.KeyboardClickEnabled, settings.ClickKey); }
-                catch (Exception rollback) when (rollback is Win32Exception or InvalidOperationException)
-                {
-                    UpdateSettingsUi();
-                    return $"Could not configure keyboard clicking: {ex.Message} Restoring it also failed: {rollback.Message}";
-                }
-                return $"Could not configure keyboard clicking: {ex.Message}";
-            }
-        }
-        try
-        {
-            SettingsStore.Save(startupSettingsPath, candidate);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
-        {
-            if (clickChanged)
-            {
-                try { keyboardClick.Configure(settings.KeyboardClickEnabled, settings.ClickKey); }
-                catch (Exception rollback) when (rollback is Win32Exception or InvalidOperationException)
-                {
-                    if (registerNew) WindowsInput.UnregisterPauseHotkey(Handle, newId);
-                    UpdateSettingsUi();
-                    return $"Could not save settings: {ex.Message} Restoring keyboard clicking also failed: {rollback.Message}";
-                }
-            }
-            if (registerNew && !WindowsInput.UnregisterPauseHotkey(Handle, newId))
-                return $"Could not save settings: {ex.Message} Also could not release the new shortcut; restart the application.";
-            return $"Could not save settings: {ex.Message} The previous settings remain active.";
-        }
-        if (registerNew)
-        {
-            if (hotkeyRegistered && !WindowsInput.UnregisterPauseHotkey(Handle, hotkeyId))
-            {
-                WindowsInput.UnregisterPauseHotkey(Handle, newId);
-                hotkeyRegistered = false;
-                toggle.Enabled = false;
-                return "Could not release the previous shortcut. Control is disabled; restart the application. The new settings were saved.";
-            }
-            hotkeyId = newId;
-            hotkeyRegistered = true;
-        }
+        SettingsTransaction.Result result = settingsTransaction.Apply(settings, candidate,
+            recordingGameBridge != null || startingRecording, keyboardClick.KeyHeld, keyboardClick.IsInstalled,
+            hotkeyRegistered, hotkeyId);
+        hotkeyRegistered = result.HotkeyRegistered;
+        hotkeyId = result.HotkeyId;
+        if (result.RefreshUi) UpdateSettingsUi();
+        if (result.DisableControl) toggle.Enabled = false;
+        if (!result.Applied) return result.Error;
         settings = candidate;
         UpdateSettingsUi();
         toggle.Enabled = !trackingFaulted;
@@ -714,12 +679,11 @@ internal sealed class MainForm : Form
     private void Connect()
     {
         if (recorder != null || startingRecording || stoppingRecording) return;
-        gameBridgeView.ClearGaze();
+        gameBridgeController.Selection.ClearGaze();
         Pause("Connecting to Beam...");
         tracking?.Dispose();
         tracking = null;
-        lastTimestamp = Constants.NullDataTimestamp;
-        hadFreshSample = false;
+        freshness.Reset();
         statusGaze = null;
         gazeStatus.Text = "";
         try
@@ -738,25 +702,25 @@ internal sealed class MainForm : Form
 
     private void ToggleControl()
     {
-        if (enabled)
+        if (cursorControl.Enabled)
         {
             Pause("Cursor control paused.");
             return;
         }
-        if (recovery.Waiting)
+        if (cursorControl.WaitingForResume)
         {
             Pause("Automatic resume cancelled.");
             return;
         }
-        if (!hotkeyRegistered || settingsOpen || recordingGameBridge != null || startingRecording ||
-            gameBridgeView.SelectionRequested) return;
-        if (tracking == null || !hadFreshSample || Environment.TickCount64 - lastNewSampleAt > settings.TrackingTimeoutMs)
+        CursorEnableResult result = cursorControl.TryEnable(hotkeyRegistered, settingsOpen,
+            recordingGameBridge != null, startingRecording, gameBridgeController.Selection.SelectionRequested,
+            tracking != null && freshness.IsFresh(Environment.TickCount64, settings.TrackingTimeoutMs));
+        if (result == CursorEnableResult.Blocked) return;
+        if (result == CursorEnableResult.NoFreshGaze)
         {
             status.Text = "Cannot enable: wait for fresh, valid Beam gaze data.";
             return;
         }
-        enabled = true;
-        cursor.Reset();
         toggle.Text = $"Pause cursor control ({settings.Shortcut})";
         status.Text = hold.Checked ? $"Enabled. Hold {settings.MoveKey} to move the cursor." : $"Enabled. Press {settings.Shortcut} to pause.";
     }
@@ -772,12 +736,12 @@ internal sealed class MainForm : Form
                 nextDisplayCheck = now + 1000;
                 if (trackingBounds != SystemInformation.VirtualScreen)
                 {
-                    gameBridgeView.ClearGaze();
+                    gameBridgeController.Selection.ClearGaze();
                     calibration = null;
                     calibrationDraft = null;
                     calibrationDraftChanged = false;
                     RefreshCorrectionPreview();
-                    hadFreshSample = false;
+                    freshness.Invalidate();
                     statusGaze = null;
                     BeamTrackingClient oldTracking = tracking;
                     tracking = null;
@@ -834,34 +798,28 @@ internal sealed class MainForm : Form
             if (tracking.CallbackFailure is Exception callbackFailure)
                 throw new InvalidOperationException($"Beam listener failed: {callbackFailure.Message}", callbackFailure);
             
-            // Check if we have valid data first (before checking reception status)
-            if (state.TimestampInSeconds == Constants.NullDataTimestamp ||
-                state.UnifiedScreenGaze.Confidence == TrackingConfidence.LostTracking)
+            bool valid = state.TimestampInSeconds != Constants.NullDataTimestamp &&
+                state.UnifiedScreenGaze.Confidence != TrackingConfidence.LostTracking;
+            bool receiving = valid || tracking.ReceptionStatus == TrackingDataReceptionStatus.ReceivingTrackingData;
+            TrackingSampleResult sample = freshness.Inspect(state.TimestampInSeconds, valid, receiving,
+                Environment.TickCount64, settings.TrackingTimeoutMs);
+            if (sample.Status == TrackingSampleStatus.NotReceiving)
             {
-                // If we have no data at all, check reception status
-                if (tracking.ReceptionStatus != TrackingDataReceptionStatus.ReceivingTrackingData)
-                {
-                    LoseTracking("Not receiving tracking data. Start tracking in Beam.");
-                    return;
-                }
+                LoseTracking("Not receiving tracking data. Start tracking in Beam.");
+                return;
+            }
+            if (sample.Status == TrackingSampleStatus.Lost)
+            {
                 LoseTracking("Gaze tracking lost.");
                 return;
             }
-
-            if (state.TimestampInSeconds != lastTimestamp)
+            if (sample.Status == TrackingSampleStatus.New)
             {
-                bool wasFresh = hadFreshSample && Environment.TickCount64 - lastNewSampleAt <= settings.TrackingTimeoutMs;
-                lastTimestamp = state.TimestampInSeconds;
-                lastNewSampleAt = Environment.TickCount64;
-                hadFreshSample = true;
-                if (recovery.Waiting)
+                if (cursorControl.WaitingForResume)
                 {
-                    bool resume = recovery.CanResume(Environment.TickCount64, settings.ResumeWindowMs);
-                    recovery.Cancel();
+                    bool resume = cursorControl.Resume(Environment.TickCount64, settings.ResumeWindowMs);
                     if (resume)
                     {
-                        enabled = true;
-                        cursor.Reset();
                         toggle.Text = $"Pause cursor control ({settings.Shortcut})";
                         status.Text = "Tracking restored; cursor control resumed.";
                     }
@@ -869,17 +827,17 @@ internal sealed class MainForm : Form
                 }
                 BeamPoint point = state.UnifiedScreenGaze.PointOfRegard;
                 PointF raw = new(point.X, point.Y);
-                gameBridgeView.AddGaze(raw, state.UnifiedScreenGaze.Confidence switch
+                gameBridgeController.Selection.AddGaze(raw, state.UnifiedScreenGaze.Confidence switch
                 {
                     TrackingConfidence.High => FixationConfidence.High,
                     TrackingConfidence.Medium => FixationConfidence.Medium,
                     TrackingConfidence.Low => FixationConfidence.Low,
                     _ => FixationConfidence.LostTracking
                 });
-                calibrationForm?.AddSample(lastNewSampleAt, raw);
+                calibrationForm?.AddSample(freshness.LastSampleAt, raw);
                 PointF corrected = raw;
                 if (settings.CorrectionMode == GazeCorrectionMode.Manual)
-                    corrected = GazeCorrectionView.CorrectManual(raw, CorrectionScreen.Bounds, settings);
+                    corrected = ManualGazeCorrection.Correct(raw, CorrectionScreen.Bounds, settings);
                 else if (settings.CorrectionMode == GazeCorrectionMode.Calibrated && calibration != null)
                     corrected = calibration.Correct(raw, settings.GazeOffsetStrengthX, settings.GazeOffsetStrengthY);
                 overlayForm?.UpdateGaze(raw, corrected);
@@ -887,12 +845,12 @@ internal sealed class MainForm : Form
                 statusGaze = new StatusGazeSample(raw, corrected, state.UnifiedScreenGaze.Confidence, trackingBounds);
                 string gazeDescription = $"SDK gaze: {raw.X:F0}, {raw.Y:F0}  |  Corrected: {corrected.X:F0}, {corrected.Y:F0}  |  Confidence: {state.UnifiedScreenGaze.Confidence}";
                 if (gazeStatus.Text != gazeDescription) gazeStatus.Text = gazeDescription;
-                else if (!wasFresh || statusGaze != previousGaze) StatusChanged?.Invoke(this, EventArgs.Empty);
+                else if (!sample.WasFresh || statusGaze != previousGaze) StatusChanged?.Invoke(this, EventArgs.Empty);
                 if (corrected != raw)
                 {
                     point = new BeamPoint((int)Math.Round(corrected.X), (int)Math.Round(corrected.Y));
                 }
-                if (enabled && (!hold.Checked || WindowsInput.IsMoveKeyDown(settings.MoveKey)))
+                if (cursorControl.Enabled && (!hold.Checked || WindowsInput.IsMoveKeyDown(settings.MoveKey)))
                 {
                     if (!cursor.Move(point, state.UnifiedScreenGaze.Confidence, out int error))
                         Pause($"Windows could not move the cursor (error {error}).");
@@ -902,17 +860,17 @@ internal sealed class MainForm : Form
                     cursor.Reset();
                 }
             }
-            else if (!hadFreshSample || Environment.TickCount64 - lastNewSampleAt > settings.TrackingTimeoutMs)
+            else if (sample.Status == TrackingSampleStatus.Stale)
             {
                 LoseTracking("Gaze data is stale.");
             }
         }
         catch (Exception ex)
         {
-            gameBridgeView.ClearGaze();
+            gameBridgeController.Selection.ClearGaze();
             timer.Stop();
             trackingFaulted = true;
-            hadFreshSample = false;
+            freshness.Invalidate();
             statusGaze = null;
             calibrationForm?.Abort($"Could not receive gaze data: {ex.Message}");
             overlayForm?.Abort($"Could not receive gaze data: {ex.Message}");
@@ -924,40 +882,35 @@ internal sealed class MainForm : Form
 
     private void LoseTracking(string message)
     {
-        gameBridgeView.ClearGaze();
-        hadFreshSample = false;
+        gameBridgeController.Selection.ClearGaze();
+        freshness.Invalidate();
         statusGaze = null;
         calibrationForm?.ClearSamples();
         overlayForm?.ClearGaze(message);
         gazeStatus.Text = "No valid gaze.";
-        if (enabled && settings.AutoResume)
+        if (cursorControl.Enabled && settings.AutoResume)
         {
-            enabled = false;
-            cursor.Reset();
-            if (!ReleaseClick()) { Pause("Could not release the simulated mouse button."); return; }
-            recovery.Start(Environment.TickCount64);
+            if (!cursorControl.StartRecovery()) { Pause("Could not release the simulated mouse button."); return; }
             toggle.Text = "Cancel automatic resume";
         }
-        else if (enabled)
+        else if (cursorControl.Enabled)
         {
             Pause($"{message} Cursor control paused; press {settings.Shortcut} after tracking returns.");
             return;
         }
-        if (recovery.Waiting && recovery.Expired(Environment.TickCount64, settings.ResumeWindowMs))
+        if (cursorControl.WaitingForResume && cursorControl.RecoveryExpired(Environment.TickCount64, settings.ResumeWindowMs))
             Pause($"Tracking interruption was too long; press {settings.Shortcut} to resume.");
-        else if (recovery.Waiting)
+        else if (cursorControl.WaitingForResume)
             status.Text = $"{message} Waiting briefly for tracking; press {settings.Shortcut} to cancel.";
-        else if (!enabled)
+        else if (!cursorControl.Enabled)
             status.Text = $"{message} Cursor control paused.";
     }
 
     private void Pause(string message)
     {
-        enabled = false;
-        recovery.Cancel();
-        cursor.Reset();
+        bool released = cursorControl.Pause();
         toggle.Text = $"Enable cursor control ({settings.Shortcut})";
-        status.Text = ReleaseClick() ? message : "Windows could not release the simulated mouse button. Use a physical mouse to release it.";
+        status.Text = released ? message : "Windows could not release the simulated mouse button. Use a physical mouse to release it.";
     }
 
     private static bool IsCalibrationDisplayAvailable(CalibrationModel model) =>
@@ -970,7 +923,7 @@ internal sealed class MainForm : Form
             MessageBox.Show(CorrectionOwner, "Stop the recording before calibrating.", "Gaze Recorder");
             return;
         }
-        if (tracking == null || !hadFreshSample || Environment.TickCount64 - lastNewSampleAt > settings.TrackingTimeoutMs)
+        if (tracking == null || !freshness.IsFresh(Environment.TickCount64, settings.TrackingTimeoutMs))
         {
             MessageBox.Show(CorrectionOwner, "Wait for fresh Beam gaze data before calibrating.", "Calibration",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -1082,8 +1035,8 @@ internal sealed class MainForm : Form
         }
     }
 
-    private bool CanClick() => enabled && !settingsOpen && tracking != null && hadFreshSample &&
-        Environment.TickCount64 - lastNewSampleAt <= settings.TrackingTimeoutMs;
+    private bool CanClick() => cursorControl.Enabled && !settingsOpen && tracking != null &&
+        freshness.IsFresh(Environment.TickCount64, settings.TrackingTimeoutMs);
 
     private bool ReleaseClick() => keyboardClick.Release();
 
@@ -1115,9 +1068,7 @@ internal sealed class MainForm : Form
 
     private void CreateRecorderUi(TabPage tab)
     {
-        recordingDirectory.Text = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            "EyeTrackerMouse", "GazeRecordings");
+        recordingDirectory.Text = recorderState.Directory;
         var layout = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
@@ -1134,12 +1085,7 @@ internal sealed class MainForm : Form
         layout.Controls.Add(folderRow);
         layout.Controls.Add(recordGame);
         layout.Controls.Add(new Label { Text = "Passive drift comparison (selection is recorded; no cursor control)", AutoSize = true });
-        foreach (var (variant, label) in new[]
-        {
-            (DriftVariant.SteadyStart, "Steady Start"), (DriftVariant.DriftCompass, "Drift Compass"),
-            (DriftVariant.DriftPilot, "Drift Pilot"), (DriftVariant.GazeMap, "Gaze Map"),
-            (DriftVariant.HeadCompass, "Head Compass"), (DriftVariant.SilentAlign, "Silent Align (experimental)")
-        })
+        foreach (var (variant, label) in RecorderState.Variants)
             driftOptions.Controls.Add(new RadioButton { Text = label, Tag = variant, AutoSize = true, Checked = variant == DriftVariant.SteadyStart });
         layout.Controls.Add(driftOptions);
         var buttons = new FlowLayoutPanel { AutoSize = true };
@@ -1159,39 +1105,48 @@ internal sealed class MainForm : Form
         };
         startRecording.Click += async (_, _) => await StartRecordingAsync();
         stopRecording.Click += async (_, _) => await StopRecordingAsync();
+        recordingDirectory.TextChanged += (_, _) => recorderState.Directory = recordingDirectory.Text;
+        recordGame.CheckedChanged += (_, _) => recorderState.IncludeGame = recordGame.Checked;
+        foreach (RadioButton option in driftOptions.Controls.OfType<RadioButton>())
+            option.CheckedChanged += (_, _) =>
+            {
+                if (option.Checked) recorderState.Variant = (DriftVariant)option.Tag!;
+            };
+        recorderState.Changed += (_, _) =>
+        {
+            SyncRecorderControls();
+            RecorderChanged?.Invoke(this, EventArgs.Empty);
+        };
+        recordingController.Changed += (_, _) => UpdateRecorderStatus();
+        SyncRecorderControls();
         UpdateRecorderStatus();
+    }
+
+    private void SyncRecorderControls()
+    {
+        if (recordingDirectory.Text != recorderState.Directory) recordingDirectory.Text = recorderState.Directory;
+        if (recordGame.Checked != recorderState.IncludeGame) recordGame.Checked = recorderState.IncludeGame;
+        foreach (RadioButton option in driftOptions.Controls.OfType<RadioButton>())
+            if ((DriftVariant)option.Tag! == recorderState.Variant && !option.Checked) option.Checked = true;
+        recordGame.Enabled = driftOptions.Enabled = recorderState.OptionsEnabled;
+        startRecording.Enabled = recorderState.StartEnabled;
+        stopRecording.Enabled = recorderState.StopEnabled;
+        if (recordingStatus.Text != recorderState.Status) recordingStatus.Text = recorderState.Status;
     }
 
     private Task StartRecordingAsync()
     {
         if (tracking == null || recorder != null || startingRecording || stoppingRecording) return Task.CompletedTask;
-        if (recordGame.Checked && gameBridgeView.ActiveBridge == null)
+        GameBridge? bridge = gameBridgeController.ActiveBridge;
+        string? startError = RecordingStartGuard.Check(recorderState.IncludeGame, bridge != null, calibration != null,
+            freshness.IsFresh(Environment.TickCount64, settings.TrackingTimeoutMs),
+            bridge?.State.LastSnapshotTicks ?? 0, Stopwatch.GetTimestamp(), Stopwatch.Frequency);
+        if (startError != null)
         {
-            MessageBox.Show(RecorderDialogOwner ?? this, "Start listening in the Game Bridge tab before recording game events.",
-                "Gaze Recorder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(RecorderDialogOwner ?? this, startError, "Gaze Recorder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return Task.CompletedTask;
         }
-        if (recordGame.Checked && calibration == null)
-        {
-            MessageBox.Show(RecorderDialogOwner ?? this, "Calibrate gaze before recording a run for the raw and calibrated comparison.",
-                "Gaze Recorder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return Task.CompletedTask;
-        }
-        if (recordGame.Checked && (!hadFreshSample || Environment.TickCount64 - lastNewSampleAt > settings.TrackingTimeoutMs))
-        {
-            MessageBox.Show(RecorderDialogOwner ?? this, "Wait for fresh gaze data before starting a game recording.",
-                "Gaze Recorder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return Task.CompletedTask;
-        }
-        if (recordGame.Checked && gameBridgeView.ActiveBridge is GameBridge bridge &&
-            (bridge.State.LastSnapshotTicks == 0 ||
-             (Stopwatch.GetTimestamp() - bridge.State.LastSnapshotTicks) / (double)Stopwatch.Frequency > 2))
-        {
-            MessageBox.Show(RecorderDialogOwner ?? this, "Wait for fresh game snapshots before starting the recording.",
-                "Gaze Recorder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return Task.CompletedTask;
-        }
-        if (recordGame.Checked)
+        if (recorderState.IncludeGame)
         {
             Pause("Cursor control paused during passive recording.");
             if (!ReleaseClick())
@@ -1201,42 +1156,22 @@ internal sealed class MainForm : Form
                 return Task.CompletedTask;
             }
         }
-        startingRecording = true;
-        recordGame.Enabled = false;
-        driftOptions.Enabled = false;
-        gameBridgeView.SetRecording(recordGame.Checked);
         activeStartTask = StartRecordingCoreAsync(tracking);
-        UpdateRecorderStatus();
         return activeStartTask;
     }
 
     private async Task StartRecordingCoreAsync(BeamTrackingClient source)
     {
-        startRecording.Enabled = false;
         try
         {
             var metadata = new GazeRecordingMetadata(
                 "session", 1, Guid.NewGuid().ToString("N"), DateTimeOffset.Now,
                 Stopwatch.Frequency, Stopwatch.GetTimestamp(), source.ReceptionStatus.ToString(), trackingBounds,
                 settings, CloneCalibration(calibration),
-                (DriftVariant)driftOptions.Controls.OfType<RadioButton>().Single(button => button.Checked).Tag!);
-            GazeRecorder started = await GazeRecorder.StartAsync(recordingDirectory.Text, metadata);
-            if (!ReferenceEquals(tracking, source))
-            {
-                await started.StopAsync();
-                throw new InvalidOperationException("Beam connection changed while the recording was starting.");
-            }
-            recorder = started;
-            recordingSource = source;
-            source.SampleReceived += started.RecordSample;
-            source.StatusChanged += started.RecordStatus;
-            if (recordGame.Checked && gameBridgeView.ActiveBridge is GameBridge bridge)
-            {
-                recordingGameBridge = bridge;
-                bridge.SnapshotReceived += started.RecordGameSnapshot;
-                bridge.ClickReceived += started.RecordGameClick;
-            }
-            recordingStatus.Text = $"Recording started. File: {started.CurrentPath}";
+                recorderState.Variant);
+            GameBridge? game = recorderState.IncludeGame ? gameBridgeController.ActiveBridge : null;
+            await recordingController.StartAsync(metadata, source, game,
+                () => ReferenceEquals(tracking, source));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
                                    InvalidOperationException or NotSupportedException or JsonException)
@@ -1246,64 +1181,31 @@ internal sealed class MainForm : Form
         }
         finally
         {
-            startingRecording = false;
             activeStartTask = null;
-            if (recorder == null)
-            {
-                recordGame.Enabled = true;
-                driftOptions.Enabled = true;
-                gameBridgeView.SetRecording(false);
-            }
-            UpdateRecorderStatus();
         }
     }
 
     private Task StopRecordingAsync()
     {
-        GazeRecorder? active = recorder;
         if (stoppingRecording) return activeStopTask ?? Task.CompletedTask;
-        if (active == null) return Task.CompletedTask;
-        stoppingRecording = true;
-        recorder = null;
-        if (recordingSource != null)
-        {
-            recordingSource.SampleReceived -= active.RecordSample;
-            recordingSource.StatusChanged -= active.RecordStatus;
-        }
-        if (recordingGameBridge != null)
-        {
-            recordingGameBridge.SnapshotReceived -= active.RecordGameSnapshot;
-            recordingGameBridge.ClickReceived -= active.RecordGameClick;
-        }
-        recordingGameBridge = null;
-        recordingSource = null;
-        UpdateRecorderStatus();
-        activeStopTask = StopRecordingCoreAsync(active);
+        if (recorder == null) return Task.CompletedTask;
+        activeStopTask = StopRecordingCoreAsync(recordingController.StopAsync());
         return activeStopTask;
     }
 
-    private async Task StopRecordingCoreAsync(GazeRecorder active)
+    private async Task StopRecordingCoreAsync(Task stop)
     {
         try
         {
-            await active.StopAsync();
-            recordingStatus.Text = $"Recording saved. Samples: {active.SamplesWritten}; status changes: " +
-                $"{active.StatusChangesWritten}; game snapshots: {active.GameSnapshotsWritten}; " +
-                $"game clicks: {active.GameClicksWritten}; dropped entries: {active.DroppedEntries}.\n{active.CurrentPath}";
+            await stop;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            recordingStatus.Text = $"Recording could not be finalized; partial file retained.\n{active.CurrentPath}\n{ex.Message}";
-            MessageBox.Show(RecorderDialogOwner ?? this, recordingStatus.Text, "Gaze Recorder", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(RecorderDialogOwner ?? this, recorderState.Status, "Gaze Recorder", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
-            stoppingRecording = false;
-            recordGame.Enabled = true;
-            driftOptions.Enabled = true;
-            gameBridgeView.SetRecording(false);
             activeStopTask = null;
-            UpdateRecorderStatus();
         }
     }
 
@@ -1321,14 +1223,14 @@ internal sealed class MainForm : Form
                     (Stopwatch.GetTimestamp() - gameState.LastSnapshotTicks) / (double)Stopwatch.Frequency > 2)
                     error += "  |  GAME SNAPSHOTS STALE";
             }
-            recordingStatus.Text =
+            recorderState.Status =
                 $"Recording: {active.SamplesWritten:N0} samples written ({active.AcceptedSamples:N0} queued), " +
                 $"{active.StatusChangesWritten:N0} status changes, {active.DroppedEntries:N0} dropped entries" +
                 $", game snapshots: {active.GameSnapshotsWritten:N0}, game clicks: {active.GameClicksWritten:N0}" +
                 $"{error}.\n{active.CurrentPath}";
         }
-        startRecording.Enabled = tracking != null && !trackingFaulted && recorder == null && !startingRecording && !stoppingRecording;
-        stopRecording.Enabled = recorder != null && !stoppingRecording;
+        recorderState.StartEnabled = tracking != null && !trackingFaulted && recorder == null && !startingRecording && !stoppingRecording;
+        recorderState.StopEnabled = recorder != null && !stoppingRecording;
         reconnect.Enabled = !trackingFaulted && recorder == null && !startingRecording && !stoppingRecording;
     }
 

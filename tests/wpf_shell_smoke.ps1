@@ -1,3 +1,8 @@
+param(
+    [ValidateSet('All', 'Branding', 'Status', 'DirectCursor', 'Recorder', 'Correction', 'Settings', 'Visual', 'Game')]
+    [string[]]$Section = @('All')
+)
+
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName System.Drawing
@@ -35,6 +40,10 @@ function Find-Control($root, $property, $value, $controlType) {
 function Select-Control($element) {
     $pattern = $element.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
     $pattern.Select()
+}
+
+function Test-Section($name) {
+    return 'All' -in $Section -or $name -in $Section
 }
 
 function Assert-Selected($element, $label) {
@@ -124,9 +133,11 @@ function Wait-ProfileSaveDialog($processId) {
     throw 'Visual profile save dialog did not appear.'
 }
 
-$exeIcon = [System.Drawing.Icon]::ExtractAssociatedIcon($exe)
-if ($null -eq $exeIcon) { throw 'Executable icon is missing.' }
-try { Assert-HeimdallIcon $exeIcon 'Executable icon' } finally { $exeIcon.Dispose() }
+if (Test-Section 'Branding') {
+    $exeIcon = [System.Drawing.Icon]::ExtractAssociatedIcon($exe)
+    if ($null -eq $exeIcon) { throw 'Executable icon is missing.' }
+    try { Assert-HeimdallIcon $exeIcon 'Executable icon' } finally { $exeIcon.Dispose() }
+}
 
 $process = Start-Process -FilePath $exe -PassThru
 try {
@@ -144,198 +155,215 @@ try {
         Start-Sleep -Milliseconds 250
     }
     if (-not $nav.Current.IsEnabled) { throw 'WPF status initialization did not complete.' }
-    $logo = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'BrandLogo' ([System.Windows.Automation.ControlType]::Image)
-    if ($logo.Current.BoundingRectangle.Width -le 0) { throw 'Navigation logo is not visible.' }
-    foreach ($kind in @(0, 1)) {
-        $handle = [HeimdallWindowIconProbe]::SendMessage($process.MainWindowHandle, 0x7f, [IntPtr]$kind, [IntPtr]::Zero)
-        if ($handle -eq [IntPtr]::Zero) { throw "Window icon $kind is missing." }
-        $icon = [System.Drawing.Icon]::FromHandle($handle)
-        try { Assert-HeimdallIcon $icon "Window icon $kind" } finally { $icon.Dispose() }
+    if (Test-Section 'Branding') {
+        $logo = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'BrandLogo' ([System.Windows.Automation.ControlType]::Image)
+        if ($logo.Current.BoundingRectangle.Width -le 0) { throw 'Navigation logo is not visible.' }
+        foreach ($kind in @(0, 1)) {
+            $handle = [HeimdallWindowIconProbe]::SendMessage($process.MainWindowHandle, 0x7f, [IntPtr]$kind, [IntPtr]::Zero)
+            if ($handle -eq [IntPtr]::Zero) { throw "Window icon $kind is missing." }
+            $icon = [System.Drawing.Icon]::FromHandle($handle)
+            try { Assert-HeimdallIcon $icon "Window icon $kind" } finally { $icon.Dispose() }
+        }
     }
-    Assert-CursorPaused $root
-    $cursorState = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'CursorStateText' ([System.Windows.Automation.ControlType]::Text)
-    if ($cursorState.Current.Name -ne 'Paused') { throw 'Status dashboard does not show the paused cursor.' }
-    $gazeState = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'GazeStateText' ([System.Windows.Automation.ControlType]::Text)
-    if ($gazeState.Current.Name -notin @('Receiving', 'No fresh gaze')) { throw 'Gaze status is missing or invalid.' }
-    $tracking = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'TrackingText' ([System.Windows.Automation.ControlType]::Text)
-    if ([string]::IsNullOrWhiteSpace($tracking.Current.Name)) { throw 'Tracking status is empty.' }
-    $reconnect = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ReconnectButton' ([System.Windows.Automation.ControlType]::Button)
-    if (-not $reconnect.Current.IsEnabled) { throw 'Reconnect is unexpectedly disabled.' }
-    $reconnect.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Assert-CursorPaused $root
-    $hold = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'HoldMode' ([System.Windows.Automation.ControlType]::RadioButton)
-    Select-Control $hold
-    Assert-Selected $hold 'Hold mode'
-
-    $recorderNav = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'RecorderNav' ([System.Windows.Automation.ControlType]::RadioButton)
-    Select-Control $recorderNav
-    $folder = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'RecordingFolder' ([System.Windows.Automation.ControlType]::Edit)
-    $folderValue = $folder.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-    $originalFolder = $folderValue.Current.Value
-    $testFolder = Join-Path $env:TEMP 'heimdall-recorder-test-only'
-    $folderValue.SetValue($testFolder)
-    $includeGame = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'IncludeGame' ([System.Windows.Automation.ControlType]::CheckBox)
-    $gameToggle = $includeGame.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-    if ($gameToggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) { throw 'Game recording should be selected initially.' }
-    $gameToggle.Toggle()
-    $drift = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'DriftVariant' ([System.Windows.Automation.ControlType]::ComboBox)
-    if (-not $drift.Current.IsEnabled) { throw 'Drift selection is unexpectedly disabled.' }
-    $stop = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'StopRecordingButton' ([System.Windows.Automation.ControlType]::Button)
-    if ($stop.Current.IsEnabled) { throw 'Stop recording is enabled without an active recording.' }
-    $correctionNav = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'CorrectionNav' ([System.Windows.Automation.ControlType]::RadioButton)
-    Select-Control $correctionNav
-    $calibrated = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'CalibratedCorrection' ([System.Windows.Automation.ControlType]::RadioButton)
-    Select-Control $calibrated
-    $strength = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'StrengthXSlider' ([System.Windows.Automation.ControlType]::Slider)
-    $strength.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(42)
-    $manual = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ManualCorrection' ([System.Windows.Automation.ControlType]::RadioButton)
-    Select-Control $manual
-    $curve = $root.FindFirst(
-        [System.Windows.Automation.TreeScope]::Descendants,
-        [System.Windows.Automation.PropertyCondition]::new(
-            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ManualXPreviewHost'))
-    if ($null -eq $curve) { throw 'Manual X curve preview is missing.' }
-    $expo = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ExpoXSlider' ([System.Windows.Automation.ControlType]::Slider)
-    $expo.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(37)
-    $settingsNav = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'SettingsNav' ([System.Windows.Automation.ControlType]::RadioButton)
-    Select-Control $settingsNav
-    $saveSettings = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'SaveButton' ([System.Windows.Automation.ControlType]::Button)
-    $applySettings = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ApplyButton' ([System.Windows.Automation.ControlType]::Button)
-    Assert-FocusLayoutStable $saveSettings $applySettings $settingsNav
-    Assert-FocusLayoutStable $applySettings $saveSettings $settingsNav
-    $visualNav = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'VisualNav' ([System.Windows.Automation.ControlType]::RadioButton)
-    Select-Control $visualNav
-    $saveOverlay = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'SaveOverlayProfile' ([System.Windows.Automation.ControlType]::Button)
-    if (-not $saveOverlay.Current.IsEnabled) { throw 'Visual profile save is unavailable.' }
-    foreach ($id in @('OverlayOpacity', 'OverlayBorder', 'OverlayRadius')) {
-        $slider = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) $id ([System.Windows.Automation.ControlType]::Slider)
-        if (-not $slider.Current.IsEnabled) { throw "$id slider is unexpectedly disabled." }
+    if (Test-Section 'Status') {
+        $cursorState = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'CursorStateText' ([System.Windows.Automation.ControlType]::Text)
+        if ($cursorState.Current.Name -ne 'Paused') { throw 'Status dashboard does not show the paused cursor.' }
+        $gazeState = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'GazeStateText' ([System.Windows.Automation.ControlType]::Text)
+        if ($gazeState.Current.Name -notin @('Receiving', 'No fresh gaze')) { throw 'Gaze status is missing or invalid.' }
+        $tracking = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'TrackingText' ([System.Windows.Automation.ControlType]::Text)
+        if ([string]::IsNullOrWhiteSpace($tracking.Current.Name)) { throw 'Tracking status is empty.' }
+        Assert-Selected $nav 'Status navigation'
     }
-    $overlayEditor = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'OverlayEditorProfile' ([System.Windows.Automation.ControlType]::ComboBox)
-    if (-not $overlayEditor.Current.IsEnabled) { throw 'Overlay profile editor is unavailable.' }
-    $visualSelection = $overlayEditor.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
-    $visualName = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'OverlayProfileName' ([System.Windows.Automation.ControlType]::Edit)
-    if ($visualSelection.Count -ne 1 -or $visualSelection[0].Current.Name -ne $visualName.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value) {
-        throw "Selected visual profile name is not displayed correctly: $($visualSelection[0].Current.Name) / $($visualName.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value)."
-    }
-    foreach ($colourButton in @('GradientStart', 'GradientEnd')) {
-        $colourDialog = Open-ColourDialog $root $process.Id $colourButton
-        $hex = Find-Control $colourDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ColourHex' ([System.Windows.Automation.ControlType]::Edit)
-        $hexValue = $hex.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-        $originalColour = $hexValue.Current.Value
-        $hexValue.SetValue('#ZZZZZZ')
-        $confirmColour = Find-Control $colourDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ConfirmColour' ([System.Windows.Automation.ControlType]::Button)
-        if ($confirmColour.Current.IsEnabled) { throw 'Invalid hexadecimal colour was accepted.' }
-        $hexValue.SetValue('#123456')
-        if (-not $confirmColour.Current.IsEnabled) { throw 'Valid hexadecimal colour was rejected.' }
-        $cancelColour = Find-Control $colourDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'CancelColour' ([System.Windows.Automation.ControlType]::Button)
-        $cancelColour.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $null = Wait-ColourDialog $process.Id $false
-        $colourDialog = Open-ColourDialog $root $process.Id $colourButton
-        $hex = Find-Control $colourDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ColourHex' ([System.Windows.Automation.ControlType]::Edit)
-        $hexValue = $hex.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-        if ($hexValue.Current.Value -ne $originalColour) { throw 'Cancelling changed the colour draft.' }
-        $hexValue.SetValue('#123456')
-        $confirmColour = Find-Control $colourDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ConfirmColour' ([System.Windows.Automation.ControlType]::Button)
-        $confirmColour.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $null = Wait-ColourDialog $process.Id $false
-        $colourDialog = Open-ColourDialog $root $process.Id $colourButton
-        $hex = Find-Control $colourDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ColourHex' ([System.Windows.Automation.ControlType]::Edit)
-        $hexValue = $hex.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-        if ($hexValue.Current.Value -ne '#123456') { throw 'Confirmed colour was not retained in the draft.' }
-        $hexValue.SetValue($originalColour)
-        $confirmColour = Find-Control $colourDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ConfirmColour' ([System.Windows.Automation.ControlType]::Button)
-        $confirmColour.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $null = Wait-ColourDialog $process.Id $false
-    }
-    $borderSlider = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'OverlayBorder' ([System.Windows.Automation.ControlType]::Slider)
-    $borderValue = $borderSlider.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
-    $originalBorder = $borderValue.Current.Value
-    if ($originalBorder -lt $borderValue.Current.Maximum) { $borderValue.SetValue($originalBorder + 1) }
-    else { $borderValue.SetValue($originalBorder - 1) }
-    $saveOverlay.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    $saveDialog = Wait-ProfileSaveDialog $process.Id
-    $null = Find-Control $saveDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'OverwriteProfile' ([System.Windows.Automation.ControlType]::Button)
-    $null = Find-Control $saveDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'SaveAsNewProfile' ([System.Windows.Automation.ControlType]::Button)
-    $cancelSave = Find-Control $saveDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'CancelProfileSave' ([System.Windows.Automation.ControlType]::Button)
-    $cancelSave.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    $borderValue.SetValue($originalBorder)
-    Select-Control $settingsNav
-    $timeout = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'TrackingTimeout' ([System.Windows.Automation.ControlType]::Edit)
-    $timeoutValue = $timeout.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-    $originalTimeout = $timeoutValue.Current.Value
-    $timeoutValue.SetValue('1200')
-    $applySettings = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ApplyButton' ([System.Windows.Automation.ControlType]::Button)
-    if ($applySettings.Current.Name -ne 'Apply settings') { throw 'Settings apply button is not accessible.' }
-    Select-Control $correctionNav
-    $manual = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ManualCorrection' ([System.Windows.Automation.ControlType]::RadioButton)
-    Assert-Selected $manual 'Manual correction after navigation'
-    $expo = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ExpoXSlider' ([System.Windows.Automation.ControlType]::Slider)
-    if ($expo.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).Current.Value -ne 37) {
-        throw 'Correction draft was not retained across navigation.'
+    if (Test-Section 'DirectCursor') {
+        $directNav = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'DirectCursorNav' ([System.Windows.Automation.ControlType]::RadioButton)
+        Select-Control $directNav
+        Assert-Selected $directNav 'Direct Cursor Control navigation'
+        Assert-CursorPaused $root
+        $reconnect = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ReconnectButton' ([System.Windows.Automation.ControlType]::Button)
+        if (-not $reconnect.Current.IsEnabled) { throw 'Reconnect is unexpectedly disabled.' }
+        $reconnect.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Assert-CursorPaused $root
+        $hold = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'HoldMode' ([System.Windows.Automation.ControlType]::RadioButton)
+        Select-Control $hold
+        Assert-Selected $hold 'Hold mode'
+        Select-Control $nav
+        Select-Control $directNav
+        Assert-Selected $hold 'Hold mode after navigation'
+        $continuous = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ContinuousMode' ([System.Windows.Automation.ControlType]::RadioButton)
+        Select-Control $continuous
+        Assert-Selected $continuous 'Continuous mode'
+        Assert-CursorPaused $root
     }
 
-    $gameNav = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'GameNav' ([System.Windows.Automation.ControlType]::RadioButton)
-    Select-Control $gameNav
-    $overlayProfiles = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ActiveOverlayProfile' ([System.Windows.Automation.ControlType]::ComboBox)
-    if (-not $overlayProfiles.Current.IsEnabled) { throw 'Game Bridge overlay profile selection is unavailable.' }
-    $profiles = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'GameProfile' ([System.Windows.Automation.ControlType]::ComboBox)
-    $selection = $profiles.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
-    if ($selection.Count -ne 1 -or $selection[0].Current.Name -ne 'Slay the Spire 2') { throw 'Supported game profile is not selected.' }
-    $addProfile = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'AddGameProfileButton' ([System.Windows.Automation.ControlType]::Button)
-    $deleteProfile = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'DeleteGameProfileButton' ([System.Windows.Automation.ControlType]::Button)
-    if ($profiles.Current.BoundingRectangle.Right -gt $addProfile.Current.BoundingRectangle.Left -or
-        $addProfile.Current.BoundingRectangle.Right -gt $deleteProfile.Current.BoundingRectangle.Left) {
-        throw 'Profile actions are not arranged to the right of the dropdown.'
+    if (Test-Section 'Recorder') {
+        $recorderNav = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'RecorderNav' ([System.Windows.Automation.ControlType]::RadioButton)
+        Select-Control $recorderNav
+        $folder = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'RecordingFolder' ([System.Windows.Automation.ControlType]::Edit)
+        $folderValue = $folder.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        $originalFolder = $folderValue.Current.Value
+        $testFolder = Join-Path $env:TEMP 'heimdall-recorder-test-only'
+        $folderValue.SetValue($testFolder)
+        $includeGame = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'IncludeGame' ([System.Windows.Automation.ControlType]::CheckBox)
+        $gameToggle = $includeGame.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+        if ($gameToggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) { throw 'Game recording should be selected initially.' }
+        $gameToggle.Toggle()
+        $drift = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'DriftVariant' ([System.Windows.Automation.ControlType]::ComboBox)
+        if (-not $drift.Current.IsEnabled) { throw 'Drift selection is unexpectedly disabled.' }
+        $stop = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'StopRecordingButton' ([System.Windows.Automation.ControlType]::Button)
+        if ($stop.Current.IsEnabled) { throw 'Stop recording is enabled without an active recording.' }
+        Select-Control $nav
+        Select-Control $recorderNav
+        $folder = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'RecordingFolder' ([System.Windows.Automation.ControlType]::Edit)
+        $folderValue = $folder.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        if ($folderValue.Current.Value -ne $testFolder) { throw 'Recorder folder was not retained across navigation.' }
+        $folderValue.SetValue($originalFolder)
+        $includeGame = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'IncludeGame' ([System.Windows.Automation.ControlType]::CheckBox)
+        $gameToggle = $includeGame.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+        if ($gameToggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::Off) { throw 'Game recording selection was not retained.' }
+        $gameToggle.Toggle()
     }
-    foreach ($action in @(@('AddGameProfileButton', 'Adding'), @('DeleteGameProfileButton', 'Deleting'))) {
-        $profileButton = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) $action[0] ([System.Windows.Automation.ControlType]::Button)
-        $profileButton.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $profileMessage = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'GameProfileMessage' ([System.Windows.Automation.ControlType]::Text)
-        if ($profileMessage.Current.Name -notlike "$($action[1])*not implemented*") { throw 'Profile preview did not explain that it is unavailable.' }
+    if (Test-Section 'Correction') {
+        $correctionNav = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'CorrectionNav' ([System.Windows.Automation.ControlType]::RadioButton)
+        Select-Control $correctionNav
+        $calibrated = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'CalibratedCorrection' ([System.Windows.Automation.ControlType]::RadioButton)
+        Select-Control $calibrated
+        $strength = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'StrengthXSlider' ([System.Windows.Automation.ControlType]::Slider)
+        $strength.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(42)
+        $manual = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ManualCorrection' ([System.Windows.Automation.ControlType]::RadioButton)
+        Select-Control $manual
+        $curve = $root.FindFirst(
+            [System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ManualXPreviewHost'))
+        if ($null -eq $curve) { throw 'Manual X curve preview is missing.' }
+        $expo = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ExpoXSlider' ([System.Windows.Automation.ControlType]::Slider)
+        $expo.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).SetValue(37)
+        Select-Control $nav
+        Select-Control $correctionNav
+        $manual = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ManualCorrection' ([System.Windows.Automation.ControlType]::RadioButton)
+        Assert-Selected $manual 'Manual correction after navigation'
+        $expo = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ExpoXSlider' ([System.Windows.Automation.ControlType]::Slider)
+        if ($expo.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).Current.Value -ne 37) {
+            throw 'Correction draft was not retained across navigation.'
+        }
     }
-    $selection = $profiles.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
-    if ($selection.Count -ne 1 -or $selection[0].Current.Name -ne 'Slay the Spire 2') { throw 'Profile preview changed the selected game.' }
-    $diagnostics = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'DiagnosticsButton' ([System.Windows.Automation.ControlType]::Button)
-    if ($diagnostics.Current.Name -ne 'Show element list') { throw 'Game list did not start hidden.' }
-    $diagnostics.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    $list = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'DiagnosticList' ([System.Windows.Automation.ControlType]::DataGrid)
-    if ($diagnostics.Current.Name -ne 'Hide element list') { throw 'Game list toggle did not update.' }
-    $diagnostics.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    if ($diagnostics.Current.Name -ne 'Show element list') { throw 'Game list did not hide.' }
-    $clicks = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'BridgeClickButton' ([System.Windows.Automation.ControlType]::Button)
-    if ($clicks.Current.IsEnabled) { throw 'Target clicks must start disabled.' }
+    if (Test-Section 'Settings') {
+        $settingsNav = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'SettingsNav' ([System.Windows.Automation.ControlType]::RadioButton)
+        Select-Control $settingsNav
+        $saveSettings = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'SaveButton' ([System.Windows.Automation.ControlType]::Button)
+        $applySettings = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ApplyButton' ([System.Windows.Automation.ControlType]::Button)
+        Assert-FocusLayoutStable $saveSettings $applySettings $settingsNav
+        Assert-FocusLayoutStable $applySettings $saveSettings $settingsNav
+        $timeout = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'TrackingTimeout' ([System.Windows.Automation.ControlType]::Edit)
+        $timeoutValue = $timeout.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        $originalTimeout = $timeoutValue.Current.Value
+        $timeoutValue.SetValue('1200')
+        if ($applySettings.Current.Name -ne 'Apply settings') { throw 'Settings apply button is not accessible.' }
+        Select-Control $nav
+        Select-Control $settingsNav
+        $timeout = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'TrackingTimeout' ([System.Windows.Automation.ControlType]::Edit)
+        $timeoutValue = $timeout.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        if ($timeoutValue.Current.Value -ne '1200') { throw 'Settings draft was not retained across navigation.' }
+        $timeoutValue.SetValue($originalTimeout)
+    }
+    if (Test-Section 'Visual') {
+        $visualNav = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'VisualNav' ([System.Windows.Automation.ControlType]::RadioButton)
+        Select-Control $visualNav
+        $saveOverlay = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'SaveOverlayProfile' ([System.Windows.Automation.ControlType]::Button)
+        if (-not $saveOverlay.Current.IsEnabled) { throw 'Visual profile save is unavailable.' }
+        foreach ($id in @('OverlayOpacity', 'OverlayBorder', 'OverlayRadius')) {
+            $slider = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) $id ([System.Windows.Automation.ControlType]::Slider)
+            if (-not $slider.Current.IsEnabled) { throw "$id slider is unexpectedly disabled." }
+        }
+        $overlayEditor = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'OverlayEditorProfile' ([System.Windows.Automation.ControlType]::ComboBox)
+        if (-not $overlayEditor.Current.IsEnabled) { throw 'Overlay profile editor is unavailable.' }
+        $visualSelection = $overlayEditor.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
+        $visualName = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'OverlayProfileName' ([System.Windows.Automation.ControlType]::Edit)
+        if ($visualSelection.Count -ne 1 -or $visualSelection[0].Current.Name -ne $visualName.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value) {
+            throw "Selected visual profile name is not displayed correctly: $($visualSelection[0].Current.Name) / $($visualName.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value)."
+        }
+        foreach ($colourButton in @('GradientStart', 'GradientEnd')) {
+            $colourDialog = Open-ColourDialog $root $process.Id $colourButton
+            $hex = Find-Control $colourDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ColourHex' ([System.Windows.Automation.ControlType]::Edit)
+            $hexValue = $hex.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+            $originalColour = $hexValue.Current.Value
+            $hexValue.SetValue('#ZZZZZZ')
+            $confirmColour = Find-Control $colourDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ConfirmColour' ([System.Windows.Automation.ControlType]::Button)
+            if ($confirmColour.Current.IsEnabled) { throw 'Invalid hexadecimal colour was accepted.' }
+            $hexValue.SetValue('#123456')
+            if (-not $confirmColour.Current.IsEnabled) { throw 'Valid hexadecimal colour was rejected.' }
+            $cancelColour = Find-Control $colourDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'CancelColour' ([System.Windows.Automation.ControlType]::Button)
+            $cancelColour.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $null = Wait-ColourDialog $process.Id $false
+            $colourDialog = Open-ColourDialog $root $process.Id $colourButton
+            $hex = Find-Control $colourDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ColourHex' ([System.Windows.Automation.ControlType]::Edit)
+            $hexValue = $hex.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+            if ($hexValue.Current.Value -ne $originalColour) { throw 'Cancelling changed the colour draft.' }
+            $hexValue.SetValue('#123456')
+            $confirmColour = Find-Control $colourDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ConfirmColour' ([System.Windows.Automation.ControlType]::Button)
+            $confirmColour.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $null = Wait-ColourDialog $process.Id $false
+            $colourDialog = Open-ColourDialog $root $process.Id $colourButton
+            $hex = Find-Control $colourDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ColourHex' ([System.Windows.Automation.ControlType]::Edit)
+            $hexValue = $hex.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+            if ($hexValue.Current.Value -ne '#123456') { throw 'Confirmed colour was not retained in the draft.' }
+            $hexValue.SetValue($originalColour)
+            $confirmColour = Find-Control $colourDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ConfirmColour' ([System.Windows.Automation.ControlType]::Button)
+            $confirmColour.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $null = Wait-ColourDialog $process.Id $false
+        }
+        $borderSlider = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'OverlayBorder' ([System.Windows.Automation.ControlType]::Slider)
+        $borderValue = $borderSlider.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        $originalBorder = $borderValue.Current.Value
+        if ($originalBorder -lt $borderValue.Current.Maximum) { $borderValue.SetValue($originalBorder + 1) }
+        else { $borderValue.SetValue($originalBorder - 1) }
+        $saveOverlay.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $saveDialog = Wait-ProfileSaveDialog $process.Id
+        $null = Find-Control $saveDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'OverwriteProfile' ([System.Windows.Automation.ControlType]::Button)
+        $null = Find-Control $saveDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'SaveAsNewProfile' ([System.Windows.Automation.ControlType]::Button)
+        $cancelSave = Find-Control $saveDialog ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'CancelProfileSave' ([System.Windows.Automation.ControlType]::Button)
+        $cancelSave.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $borderValue.SetValue($originalBorder)
+    }
 
-    Select-Control $recorderNav
-    $folder = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'RecordingFolder' ([System.Windows.Automation.ControlType]::Edit)
-    $folderValue = $folder.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-    if ($folderValue.Current.Value -ne $testFolder) { throw 'Recorder folder was not retained across navigation.' }
-    $folderValue.SetValue($originalFolder)
-    $includeGame = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'IncludeGame' ([System.Windows.Automation.ControlType]::CheckBox)
-    $gameToggle = $includeGame.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-    if ($gameToggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::Off) { throw 'Game recording selection was not retained.' }
-    $gameToggle.Toggle()
-    $settingsNav = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'SettingsNav' ([System.Windows.Automation.ControlType]::RadioButton)
-    Select-Control $settingsNav
-    $timeout = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'TrackingTimeout' ([System.Windows.Automation.ControlType]::Edit)
-    $timeoutValue = $timeout.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-    if ($timeoutValue.Current.Value -ne '1200') { throw 'Settings draft was not retained across navigation.' }
-    $timeoutValue.SetValue($originalTimeout)
-    $nav = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'StatusNav' ([System.Windows.Automation.ControlType]::RadioButton)
-    Select-Control $nav
-    Assert-Selected $nav 'Status navigation'
-    $hold = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'HoldMode' ([System.Windows.Automation.ControlType]::RadioButton)
-    Assert-Selected $hold 'Hold mode after navigation'
-    $continuous = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ContinuousMode' ([System.Windows.Automation.ControlType]::RadioButton)
-    Select-Control $continuous
-    Assert-Selected $continuous 'Continuous mode'
-    Assert-CursorPaused $root
+    if (Test-Section 'Game') {
+        $gameNav = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'GameNav' ([System.Windows.Automation.ControlType]::RadioButton)
+        Select-Control $gameNav
+        $overlayProfiles = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ActiveOverlayProfile' ([System.Windows.Automation.ControlType]::ComboBox)
+        if (-not $overlayProfiles.Current.IsEnabled) { throw 'Game Bridge overlay profile selection is unavailable.' }
+        $profiles = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'GameProfile' ([System.Windows.Automation.ControlType]::ComboBox)
+        $selection = $profiles.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
+        if ($selection.Count -ne 1 -or $selection[0].Current.Name -ne 'Slay the Spire 2') { throw 'Supported game profile is not selected.' }
+        $addProfile = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'AddGameProfileButton' ([System.Windows.Automation.ControlType]::Button)
+        $deleteProfile = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'DeleteGameProfileButton' ([System.Windows.Automation.ControlType]::Button)
+        if ($profiles.Current.BoundingRectangle.Right -gt $addProfile.Current.BoundingRectangle.Left -or
+            $addProfile.Current.BoundingRectangle.Right -gt $deleteProfile.Current.BoundingRectangle.Left) {
+            throw 'Profile actions are not arranged to the right of the dropdown.'
+        }
+        foreach ($action in @(@('AddGameProfileButton', 'Adding'), @('DeleteGameProfileButton', 'Deleting'))) {
+            $profileButton = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) $action[0] ([System.Windows.Automation.ControlType]::Button)
+            $profileButton.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $profileMessage = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'GameProfileMessage' ([System.Windows.Automation.ControlType]::Text)
+            if ($profileMessage.Current.Name -notlike "$($action[1])*not implemented*") { throw 'Profile preview did not explain that it is unavailable.' }
+        }
+        $selection = $profiles.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
+        if ($selection.Count -ne 1 -or $selection[0].Current.Name -ne 'Slay the Spire 2') { throw 'Profile preview changed the selected game.' }
+        $diagnostics = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'DiagnosticsButton' ([System.Windows.Automation.ControlType]::Button)
+        if ($diagnostics.Current.Name -ne 'Show element list') { throw 'Game list did not start hidden.' }
+        $diagnostics.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $list = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'DiagnosticList' ([System.Windows.Automation.ControlType]::DataGrid)
+        if ($diagnostics.Current.Name -ne 'Hide element list') { throw 'Game list toggle did not update.' }
+        $diagnostics.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        if ($diagnostics.Current.Name -ne 'Show element list') { throw 'Game list did not hide.' }
+        $clicks = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'BridgeClickButton' ([System.Windows.Automation.ControlType]::Button)
+        if ($clicks.Current.IsEnabled) { throw 'Target clicks must start disabled.' }
+    }
 
     if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(20000)) {
         throw 'WPF window did not close cleanly.'
     }
     if ($process.ExitCode -ne 0) { throw "App exited with code $($process.ExitCode)." }
-    Write-Output 'PASS: WPF status, correction, settings, recorder, navigation, paused state and shutdown'
+    Write-Output "PASS: WPF $($Section -join ', '), initialization and shutdown"
 }
 finally {
     $process.Refresh()

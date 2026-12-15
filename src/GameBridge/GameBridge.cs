@@ -48,6 +48,12 @@ internal sealed record GameClick(
 internal sealed record RecordedGameSnapshot(string Kind, long LocalReceiptTicks, GameSnapshot Snapshot);
 internal sealed record RecordedGameClick(string Kind, long LocalReceiptTicks, GameClick Click);
 
+internal interface IGameRecordingSource
+{
+    event Action<RecordedGameSnapshot>? SnapshotReceived;
+    event Action<RecordedGameClick>? ClickReceived;
+}
+
 internal sealed record GameBridgeState(
     GameSnapshot? Snapshot,
     GameClick? LastClick,
@@ -59,7 +65,7 @@ internal sealed record GameBridgeState(
     long InvalidMessages,
     string? Error);
 
-internal sealed class GameBridge : IDisposable
+internal sealed class GameBridge : IDisposable, IGameRecordingSource
 {
     public const int DefaultPort = 47321;
     private readonly UdpClient client;

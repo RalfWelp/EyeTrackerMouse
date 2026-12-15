@@ -4,7 +4,7 @@ using BeamPoint = Eyeware.BeamEyeTracker.Point;
 
 namespace EyeTrackerMouse;
 
-internal sealed class BeamTrackingClient : IDisposable
+internal sealed class BeamTrackingClient : IDisposable, IGazeRecordingSource
 {
     private readonly API api;
     private readonly BeamTrackingListener listener;

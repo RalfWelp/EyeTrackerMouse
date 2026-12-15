@@ -1,0 +1,259 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Drawing;
+using EyeTrackerMouse.Targeting;
+
+namespace EyeTrackerMouse;
+
+internal sealed class GameBridgeSelectionController : IDisposable
+{
+    private readonly GameInteractionState interaction = new();
+    private readonly GameGazeSelection selection;
+    private readonly GameSelectionHotkeys hotkeys;
+    private readonly IGameTargetEnvironment environment;
+    private readonly Func<long> timestamp;
+    private readonly long frequency;
+    private readonly ConcurrentQueue<string> clickErrors = new();
+    private readonly TimedMouseClick timedClick;
+    private readonly GameTargetActions targetActions;
+    private AppSettings settings = AppSettings.CreateDefault();
+    private IntPtr selectionWindow;
+
+    public GameBridgeSelectionController(GameSelectionHotkeys hotkeys, IGameTargetEnvironment environment,
+        Func<GameBridgeState?> currentState, Func<long> timestamp, long frequency, Func<bool, bool, bool> sendMouseButton)
+    {
+        this.hotkeys = hotkeys;
+        this.environment = environment;
+        this.timestamp = timestamp;
+        this.frequency = frequency;
+        selection = new GameGazeSelection(frequency);
+        timedClick = new TimedMouseClick(sendMouseButton, message =>
+        {
+            Trace.TraceError(message);
+            clickErrors.Enqueue(message);
+        });
+        targetActions = new GameTargetActions(environment, currentState, timestamp, frequency,
+            right => { bool success = timedClick.TryStart(right, out string error); return (success, error); },
+            ReportError, message => StopClicksForError(message, currentHandle));
+    }
+
+    private IntPtr currentHandle;
+    public event Action? SelectionStarted;
+    public bool SelectionRequested => interaction.SelectionRequested;
+    public bool ClicksRequested => interaction.ClicksRequested;
+    public bool Recording => interaction.Recording;
+    public bool ClickInProgress => timedClick.IsPressed;
+    public string? Error { get; private set; }
+    public string? Screen => selection.Screen;
+    public SelectedCandidate? Current => selection.Current;
+
+    public bool SetSettings(AppSettings value, IntPtr handle)
+    {
+        currentHandle = handle;
+        bool changed = settings.GameRotateLeftKey != value.GameRotateLeftKey ||
+            settings.GameRotateRightKey != value.GameRotateRightKey ||
+            settings.GameLeftClickKey != value.GameLeftClickKey ||
+            settings.GameRightClickKey != value.GameRightClickKey;
+        if (changed) ReleaseSelectionHotkeys(handle);
+        settings = value;
+        return changed;
+    }
+
+    public void AddGaze(PointF raw, FixationConfidence confidence)
+    {
+        if (!SelectionRequested || selectionWindow == IntPtr.Zero ||
+            environment.ForegroundWindow != selectionWindow) return;
+        selection.AddGaze(raw, confidence, timestamp());
+    }
+
+    public void ClearGaze() => selection.ClearGaze();
+
+    public void SetRecording(bool active) => SetRecording(active, currentHandle);
+
+    public void SetRecording(bool active, IntPtr handle)
+    {
+        currentHandle = handle;
+        interaction.SetRecording(active);
+        if (active) DisableClicks(handle);
+    }
+
+    public void ToggleSelection() => ToggleSelection(currentHandle);
+
+    public void ToggleSelection(IntPtr handle)
+    {
+        currentHandle = handle;
+        interaction.ToggleSelection();
+        Error = null;
+        selection.ClearContext();
+        if (SelectionRequested) SelectionStarted?.Invoke();
+        else
+        {
+            DisableClicks(handle);
+            selectionWindow = IntPtr.Zero;
+            ReleaseSelectionHotkeys(handle);
+        }
+    }
+
+    public void ToggleClicks() => ToggleClicks(currentHandle);
+
+    public void ToggleClicks(IntPtr handle)
+    {
+        currentHandle = handle;
+        if (!interaction.ToggleClicks()) return;
+        if (!ClicksRequested) DisableClicks(handle);
+        else Error = null;
+    }
+
+    public void DisableClicks(IntPtr handle)
+    {
+        currentHandle = handle;
+        interaction.DisableClicks();
+        selection.ResetAimFollow();
+        ReleaseClickHotkeys(handle);
+    }
+
+    public void StopSelection() => StopSelection(currentHandle);
+
+    public void StopSelection(IntPtr handle)
+    {
+        interaction.StopSelection();
+        DisableClicks(handle);
+        selectionWindow = IntPtr.Zero;
+        ClearGaze();
+        ReleaseSelectionHotkeys(handle);
+    }
+
+    public void CheckClickErrors(IntPtr handle)
+    {
+        currentHandle = handle;
+        if (clickErrors.TryDequeue(out string? error)) StopClicksForError(error, handle);
+    }
+
+    public bool RefreshSelection(GameBridgeState state, long now, bool foreground, IntPtr gameWindow, IntPtr handle)
+    {
+        currentHandle = handle;
+        GameSnapshot? snapshot = state.Snapshot;
+        bool ready = SelectionRequested && foreground && gameWindow != IntPtr.Zero &&
+            environment.ForegroundWindow == gameWindow && snapshot != null &&
+            state.LastSnapshotTicks != 0 && (now - state.LastSnapshotTicks) / (double)frequency <= 0.5;
+        if (!ready) ReleaseSelectionHotkeys(handle);
+        else
+        {
+            if (handle == IntPtr.Zero) throw new InvalidOperationException("A window handle is required for selection hotkeys.");
+            if (hotkeys.EnsureRotation(handle, settings) is string rotationFailure)
+                StopSelectionForError(rotationFailure, handle);
+            else if (!ClicksRequested || Recording)
+                ReleaseClickHotkeys(handle);
+            else if (hotkeys.EnsureClicks(handle, settings) is string clickFailure)
+                StopClicksForError(clickFailure, handle);
+        }
+        ready &= SelectionRequested && hotkeys.RotationRegistered;
+        if (!ready)
+        {
+            selectionWindow = IntPtr.Zero;
+            selection.ClearContext();
+        }
+        else
+        {
+            selectionWindow = gameWindow;
+            selection.Update(snapshot ?? throw new InvalidOperationException("Selection requires a snapshot."), now);
+        }
+        return ready;
+    }
+
+    public bool TryClick(string? shownId, string? shownScreen, bool foreground, IntPtr gameWindow, bool right)
+    {
+        if (timedClick.IsPressed) return false;
+        if (shownId != null && ClicksRequested && !Recording && hotkeys.ClicksRegistered &&
+            selection.Current is SelectedCandidate selected && selected.Node.Id == shownId &&
+            selection.Screen == shownScreen && foreground && gameWindow == selectionWindow &&
+            selection.Snapshot is GameSnapshot snapshot)
+        {
+            if (!targetActions.TryClick(selected, snapshot, gameWindow, () => selection.LastGazeTicks, right)) return false;
+            Error = null;
+            selection.ResetSelection();
+            return true;
+        }
+        if (SelectionRequested && ClicksRequested && !Recording && foreground)
+            ReportError("Target changed or is not currently valid; no click was sent. Try again after it is highlighted.");
+        return false;
+    }
+
+    public bool TryRotate(bool foreground, int direction)
+    {
+        if (timedClick.IsPressed || !SelectionRequested || !hotkeys.RotationRegistered || !foreground) return false;
+        selection.Rotate(direction);
+        return true;
+    }
+
+    public void FollowAim(GameSnapshot? snapshot, bool selectionReady, bool overlayVisible, IntPtr gameWindow)
+    {
+        if (snapshot == null) { selection.ResetAimFollow(); return; }
+        bool active = selectionReady && ClicksRequested && !Recording && !timedClick.IsPressed && hotkeys.ClicksRegistered &&
+            ReferenceEquals(selection.Snapshot, snapshot) && overlayVisible;
+        SelectedCandidate? target = selection.Current;
+        AimMoveDecision decision = selection.PlanAim(snapshot, target, active, environment.Screens, out Point point);
+        if (decision == AimMoveDecision.InvalidTarget)
+            ReportError("Selected enemy is outside the visible game window or displays; the cursor was not moved.");
+        else if (decision == AimMoveDecision.Move && target != null &&
+                 targetActions.TryMove(target, snapshot, gameWindow, out _, out _))
+        {
+            selection.AimMoved(target.Node.Id, point);
+            Error = null;
+        }
+    }
+
+    public void StopSelectionForError(string message, IntPtr handle)
+    {
+        interaction.StopSelection();
+        DisableClicks(handle);
+        selectionWindow = IntPtr.Zero;
+        ClearGaze();
+        ReportError(message);
+        ReleaseSelectionHotkeys(handle);
+    }
+
+    private void StopClicksForError(string message, IntPtr handle)
+    {
+        DisableClicks(handle);
+        if (timedClick.IsPressed)
+            message += " The mouse button could not be released; use a physical mouse to release it.";
+        ReportError(hotkeys.AnyClickRegistered
+            ? $"{message} A click shortcut could not be released; restart the application."
+            : message);
+    }
+
+    private void ReleaseClickHotkeys(IntPtr handle)
+    {
+        if (!timedClick.Release(out string error)) ReportError(error);
+        if (handle != IntPtr.Zero) hotkeys.ReleaseClicks(handle, settings, ReportError);
+    }
+
+    private void ReleaseSelectionHotkeys(IntPtr handle)
+    {
+        if (handle == IntPtr.Zero) return;
+        ReleaseClickHotkeys(handle);
+        hotkeys.ReleaseRotation(handle, settings, ReportError);
+    }
+
+    private void ReportError(string message)
+    {
+        Error = message;
+        Trace.TraceError(message);
+    }
+
+    public void HandleDestroyed(IntPtr handle)
+    {
+        ReleaseSelectionHotkeys(handle);
+        selectionWindow = IntPtr.Zero;
+        ClearGaze();
+        hotkeys.HandleDestroyed();
+        currentHandle = IntPtr.Zero;
+    }
+
+    public void Dispose()
+    {
+        StopSelection(currentHandle);
+        timedClick.Dispose();
+    }
+}

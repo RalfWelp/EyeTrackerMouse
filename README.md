@@ -105,6 +105,28 @@ without starting tracking or an actual recording:
 dotnet run --project tests\WpfRecorderTests\WpfRecorderTests.csproj -c Release
 ```
 
+For a focused run, pass one or more areas after `--` instead of running all
+checks. Available areas are `Branding`, `Recorder`, `Layout`, `Status`,
+`DirectCursor`, `Correction`, `Game`, `Settings`, and `Visual`.
+
+```powershell
+dotnet run --project tests\WpfRecorderTests\WpfRecorderTests.csproj -c Release -- Recorder Game
+```
+
+For repeated runs without source changes, add `--no-build` before `--`.
+
+The separate desktop smoke test starts the Release app and checks the real
+window. It runs all areas by default; use `-Section` to select only the affected
+areas (the same names as above except `Layout`). Close any running instance first.
+
+```powershell
+dotnet build -c Release
+.\tests\wpf_shell_smoke.ps1 -Section Recorder,Game
+```
+
+The desktop smoke test still checks initialization and shutdown in focused
+runs. Run the complete suites for broader changes or before release.
+
 Only one instance can run on the computer at a time. A second launch reports
 that the application is already running and exits after the message is dismissed.
 
@@ -186,7 +208,9 @@ keyboard click keys, plus four distinct Game Bridge keys for candidate rotation
 and left/right clicks. Keys can be F1-F24, A-Z or 0-9; defaults retain F8 for
 pause, F9 for hold-to-move, F6 for keyboard click, and F14/F16/F17/F18 for Game
 Bridge rotation and clicks. The pause shortcut can optionally include Ctrl, Alt,
-and/or Shift. You can also set the default movement mode, smoothing and tracking
+and/or Shift. Each Game Bridge key must differ from the other Game Bridge and
+Direct Cursor Control keys; conflicting actions are identified in the error.
+You can also set the default movement mode, smoothing and tracking
 timeout, plus automatic resume and its maximum interruption duration. For
 keyboard clicking, enable the option and choose its key. While control is active
 and tracking is fresh, press and release it for a left click, or hold it while

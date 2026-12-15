@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.ComponentModel;
+using Expression = System.Linq.Expressions.Expression;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -18,9 +19,20 @@ using EyeTrackerMouse;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        string[] sections = ["Branding", "Recorder", "Layout", "Status", "DirectCursor", "Correction", "Game", "Settings", "Visual"];
+        var selectedSections = new HashSet<string>(args, StringComparer.OrdinalIgnoreCase);
+        foreach (string section in selectedSections)
+            if (!sections.Contains(section, StringComparer.OrdinalIgnoreCase))
+                throw new ArgumentException($"Unknown test section '{section}'. Choose: {string.Join(", ", sections)}.");
+        bool Run(string section) => selectedSections.Count == 0 || selectedSections.Contains(section);
+
         var window = new MainWindow();
+        new WindowInteropHelper(window).EnsureHandle();
+        var initialization = new DispatcherFrame();
+        window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => initialization.Continue = false));
+        Dispatcher.PushFrame(initialization);
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var legacy = (Forms.Form)typeof(MainWindow).GetField("legacyForm", flags)!.GetValue(window)!;
         typeof(MainWindow).GetField("backendReady", flags)!.SetValue(window, true);
@@ -29,95 +41,164 @@ internal static class Program
         T Control<T>(string name) where T : class => (T)window.FindName(name);
         void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 
-        Check(Control<Wpf.Image>("BrandLogo").Source is BitmapSource logo && logo.PixelWidth >= 256,
-            "Navigation logo did not load");
-        Check(window.Icon is BitmapSource, "WPF window icon did not load");
-        using (var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("EyeTrackerMouse.Heimdall.ico")
-            ?? throw new Exception("Application icon resource is missing"))
+        if (Run("Branding"))
         {
-            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-            int[] sizes = decoder.Frames.Select(frame => frame.PixelWidth).ToArray();
-            Check(new[] { 16, 20, 24, 32, 40, 48, 64, 128, 256 }.All(sizes.Contains),
-                "Application icon is missing DPI sizes");
-            stream.Position = 0;
-            var actual = legacy.Icon ?? throw new Exception("WinForms window icon is missing");
-            using var expected = new System.Drawing.Icon(stream, actual.Size);
-            using var expectedNative = System.Drawing.Icon.FromHandle(expected.Handle);
-            using var actualNative = System.Drawing.Icon.FromHandle(actual.Handle);
-            using var expectedBitmap = expectedNative.ToBitmap();
-            using var actualBitmap = actualNative.ToBitmap();
-            for (int y = 0; y < actualBitmap.Height; y++)
-                for (int x = 0; x < actualBitmap.Width; x++)
-                    Check(actualBitmap.GetPixel(x, y).ToArgb() == expectedBitmap.GetPixel(x, y).ToArgb(),
-                        "WinForms window icon differs from the application icon");
+            Check(Control<Wpf.Image>("BrandLogo").Source is BitmapSource logo && logo.PixelWidth >= 256,
+                "Navigation logo did not load");
+            Check(window.Icon is BitmapSource, "WPF window icon did not load");
+            using (var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("EyeTrackerMouse.Heimdall.ico")
+                ?? throw new Exception("Application icon resource is missing"))
+            {
+                var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                int[] sizes = decoder.Frames.Select(frame => frame.PixelWidth).ToArray();
+                Check(new[] { 16, 20, 24, 32, 40, 48, 64, 128, 256 }.All(sizes.Contains),
+                    "Application icon is missing DPI sizes");
+                stream.Position = 0;
+                var actual = legacy.Icon ?? throw new Exception("WinForms window icon is missing");
+                using var expected = new System.Drawing.Icon(stream, actual.Size);
+                using var expectedNative = System.Drawing.Icon.FromHandle(expected.Handle);
+                using var actualNative = System.Drawing.Icon.FromHandle(actual.Handle);
+                using var expectedBitmap = expectedNative.ToBitmap();
+                using var actualBitmap = actualNative.ToBitmap();
+                for (int y = 0; y < actualBitmap.Height; y++)
+                    for (int x = 0; x < actualBitmap.Width; x++)
+                        Check(actualBitmap.GetPixel(x, y).ToArgb() == expectedBitmap.GetPixel(x, y).ToArgb(),
+                            "WinForms window icon differs from the application icon");
+            }
         }
 
-        var folder = Control<Wpf.TextBox>("RecordingFolder");
-        var legacyFolder = Field<Forms.TextBox>("recordingDirectory");
-        folder.Text = "test-folder";
-        Check(legacyFolder.Text == "test-folder", "WPF folder did not reach recorder");
-        legacyFolder.Text = "other-folder";
-        Check(folder.Text == "other-folder", "Recorder folder did not update WPF");
-
-        var checkbox = Control<Wpf.CheckBox>("IncludeGame");
-        var legacyCheckbox = Field<Forms.CheckBox>("recordGame");
-        checkbox.IsChecked = false;
-        Check(!legacyCheckbox.Checked, "WPF checkbox did not reach recorder");
-        legacyCheckbox.Checked = true;
-        Check(checkbox.IsChecked == true, "Recorder checkbox did not update WPF");
-        legacyCheckbox.Enabled = false;
-        Check(!checkbox.IsEnabled, "Recorder checkbox disabled state was lost");
-        legacyCheckbox.Enabled = true;
-        checkbox.ApplyTemplate();
-        var checkboxPeer = new CheckBoxAutomationPeer(checkbox);
-        var checkboxToggle = (IToggleProvider)checkboxPeer.GetPattern(PatternInterface.Toggle);
-        checkboxToggle.Toggle();
-        Check(!legacyCheckbox.Checked &&
-              ((System.Windows.Shapes.Path)checkbox.Template.FindName("Check", checkbox)).Visibility == Visibility.Collapsed,
-            "Themed checkbox did not toggle off");
-        checkboxToggle.Toggle();
-        Check(legacyCheckbox.Checked &&
-              ((System.Windows.Shapes.Path)checkbox.Template.FindName("Check", checkbox)).Visibility == Visibility.Visible,
-            "Themed checkbox did not toggle on");
-
-        var hold = Control<Wpf.RadioButton>("HoldMode");
-        hold.ApplyTemplate();
-        var holdPeer = new RadioButtonAutomationPeer(hold);
-        ((ISelectionItemProvider)holdPeer.GetPattern(PatternInterface.SelectionItem)).Select();
-        Check(Field<Forms.RadioButton>("hold").Checked &&
-              ((System.Windows.Shapes.Ellipse)hold.Template.FindName("Dot", hold)).Visibility == Visibility.Visible,
-            "Themed movement mode did not select hold mode");
-        Control<Wpf.RadioButton>("ContinuousMode").IsChecked = true;
-
-        var combo = Control<Wpf.ComboBox>("DriftVariant");
-        var options = Field<Forms.FlowLayoutPanel>("driftOptions");
-        for (int i = 0; i < options.Controls.Count; i++)
+        if (Run("Recorder"))
         {
-            combo.SelectedIndex = i;
-            var selected = (Forms.RadioButton)options.Controls[i];
-            Check(selected.Checked, $"Drift variant {i} did not reach recorder");
-        }
-        ((Forms.RadioButton)options.Controls[0]).Checked = true;
-        Check(combo.SelectedIndex == 0, "Recorder variant did not update WPF");
-        options.Enabled = false;
-        Check(!combo.IsEnabled, "Recorder variant disabled state was lost");
-        TestComboTemplate(window);
+            var folder = Control<Wpf.TextBox>("RecordingFolder");
+            var legacyFolder = Field<Forms.TextBox>("recordingDirectory");
+            folder.Text = "test-folder";
+            Check(legacyFolder.Text == "test-folder", "WPF folder did not reach recorder");
+            legacyFolder.Text = "other-folder";
+            Check(folder.Text == "other-folder", "Recorder folder did not update WPF");
 
-        var message = Field<Forms.Label>("recordingStatus");
-        message.Text = "Recording error";
-        Check(Control<Wpf.TextBlock>("RecordingText").Text == "Recording error", "Recorder error was not shown");
-        Check(!Control<Wpf.Button>("StopRecordingButton").IsEnabled, "Stop enabled without recording");
-        TestFocusOutlines(window);
-        TestStatus();
-        TestDirectCursorPage(window, legacy);
-        TestCorrection(window, legacy);
-        TestCorrectionPreviewLayout(window);
-        TestBridge(window, legacy);
-        TestSettings(window, legacy);
-        TestOverlayProfiles(window, legacy);
-        TestColourPicker(window);
+            var checkbox = Control<Wpf.CheckBox>("IncludeGame");
+            var legacyCheckbox = Field<Forms.CheckBox>("recordGame");
+            object recorderState = legacy.GetType().GetField("recorderState", flags)!.GetValue(legacy)!;
+            var optionsEnabled = recorderState.GetType().GetProperty("OptionsEnabled")!;
+            recorderState.GetType().GetProperty("Directory")!.SetValue(recorderState, "model-folder");
+            Check(folder.Text == "model-folder" && legacyFolder.Text == "model-folder",
+                "Recorder model did not update both interfaces");
+            checkbox.IsChecked = false;
+            Check(!legacyCheckbox.Checked, "WPF checkbox did not reach recorder");
+            legacyCheckbox.Checked = true;
+            Check(checkbox.IsChecked == true, "Recorder checkbox did not update WPF");
+            optionsEnabled.SetValue(recorderState, false);
+            Check(!checkbox.IsEnabled, "Recorder checkbox disabled state was lost");
+            optionsEnabled.SetValue(recorderState, true);
+            legacy.Enabled = false;
+            Check(!checkbox.IsEnabled, "Recorder must be disabled while the backend is closing");
+            legacy.Enabled = true;
+            Check(checkbox.IsEnabled, "Recorder did not re-enable with the backend");
+            checkbox.ApplyTemplate();
+            var checkboxPeer = new CheckBoxAutomationPeer(checkbox);
+            var checkboxToggle = (IToggleProvider)checkboxPeer.GetPattern(PatternInterface.Toggle);
+            checkboxToggle.Toggle();
+            Check(!legacyCheckbox.Checked &&
+                  ((System.Windows.Shapes.Path)checkbox.Template.FindName("Check", checkbox)).Visibility == Visibility.Collapsed,
+                "Themed checkbox did not toggle off");
+            checkboxToggle.Toggle();
+            Check(legacyCheckbox.Checked &&
+                  ((System.Windows.Shapes.Path)checkbox.Template.FindName("Check", checkbox)).Visibility == Visibility.Visible,
+                "Themed checkbox did not toggle on");
+
+            var combo = Control<Wpf.ComboBox>("DriftVariant");
+            var options = Field<Forms.FlowLayoutPanel>("driftOptions");
+            for (int i = 0; i < options.Controls.Count; i++)
+            {
+                combo.SelectedIndex = i;
+                var selected = (Forms.RadioButton)options.Controls[i];
+                Check(selected.Checked, $"Drift variant {i} did not reach recorder");
+            }
+            ((Forms.RadioButton)options.Controls[0]).Checked = true;
+            Check(combo.SelectedIndex == 0, "Recorder variant did not update WPF");
+            optionsEnabled.SetValue(recorderState, false);
+            Check(!combo.IsEnabled, "Recorder variant disabled state was lost");
+            optionsEnabled.SetValue(recorderState, true);
+            TestComboTemplate(window);
+
+            var message = Field<Forms.Label>("recordingStatus");
+            recorderState.GetType().GetProperty("Status")!.SetValue(recorderState, "Recording error");
+            Check(message.Text == "Recording error" && Control<Wpf.TextBlock>("RecordingText").Text == "Recording error",
+                "Recorder error did not reach both interfaces");
+            Check(!Control<Wpf.Button>("StopRecordingButton").IsEnabled, "Stop enabled without recording");
+        }
+        if (Run("DirectCursor"))
+        {
+            var hold = Control<Wpf.RadioButton>("HoldMode");
+            hold.ApplyTemplate();
+            var holdPeer = new RadioButtonAutomationPeer(hold);
+            ((ISelectionItemProvider)holdPeer.GetPattern(PatternInterface.SelectionItem)).Select();
+            Check(Field<Forms.RadioButton>("hold").Checked &&
+                  ((System.Windows.Shapes.Ellipse)hold.Template.FindName("Dot", hold)).Visibility == Visibility.Visible,
+                "Themed movement mode did not select hold mode");
+            Control<Wpf.RadioButton>("ContinuousMode").IsChecked = true;
+            TestDirectCursorPage(window, legacy);
+        }
+        if (Run("Layout")) TestFocusOutlines(window);
+        if (Run("Status")) TestStatus();
+        if (Run("Correction"))
+        {
+            TestCorrection(window, legacy);
+            TestCorrectionPreviewLayout(window);
+        }
+        if (Run("Game")) TestBridge(window, legacy);
+        if (Run("Settings")) TestSettings(window, legacy);
+        if (Run("Visual"))
+        {
+            TestOverlayProfiles(window, legacy);
+            TestColourPicker(window);
+        }
         legacy.Dispose();
-        Console.WriteLine("PASS: isolated WPF status, settings, recorder, gaze correction and game bridge synchronization and safety states");
+        if (Run("Recorder")) TestClosingWaitsForRecording();
+        Console.WriteLine($"PASS: isolated WPF tests ({(selectedSections.Count == 0 ? "all" : string.Join(", ", args))})");
+    }
+
+    private static void TestClosingWaitsForRecording()
+    {
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        try
+        {
+            foreach (bool starting in new[] { true, false })
+            {
+                var window = new MainWindow();
+                var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var legacy = (Forms.Form)typeof(MainWindow).GetField("legacyForm", flags)!.GetValue(window)!;
+                object controller = legacy.GetType().GetField("recordingController", flags)!.GetValue(legacy)!;
+                var flag = controller.GetType().GetField(starting ? "starting" : "stopping", flags)!;
+                var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                flag.SetValue(controller, true);
+                legacy.GetType().GetField(starting ? "activeStartTask" : "activeStopTask", flags)!
+                    .SetValue(legacy, pending.Task);
+                var close = new Forms.FormClosingEventArgs(Forms.CloseReason.UserClosing, false);
+                legacy.GetType().GetMethod("MainFormClosing", flags)!.Invoke(legacy, [null, close]);
+                if (!close.Cancel || legacy.Enabled || legacy.IsDisposed)
+                    throw new Exception("Closing did not wait for the pending recording operation");
+
+                flag.SetValue(controller, false);
+                pending.SetResult(true);
+                var frame = new DispatcherFrame();
+                DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+                timer.Tick += (_, _) =>
+                {
+                    if (legacy.IsDisposed || DateTime.UtcNow >= deadline)
+                    {
+                        timer.Stop();
+                        frame.Continue = false;
+                    }
+                };
+                timer.Start();
+                Dispatcher.PushFrame(frame);
+                if (!legacy.IsDisposed) throw new Exception("Closing did not finish after recording completed");
+            }
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
     }
 
     private static void TestDirectCursorPage(MainWindow window, Forms.Form legacy)
@@ -241,6 +322,14 @@ internal static class Program
         var formType = form.GetType();
         var assembly = formType.Assembly;
         var trackingField = formType.GetField("tracking", flags)!;
+        object freshness = formType.GetField("freshness", flags)!.GetValue(form)!;
+        var observe = freshness.GetType().GetMethod("Observe")!;
+        object cursorControl = formType.GetField("cursorControl", flags)!.GetValue(form)!;
+        void SetEnabled(bool value)
+        {
+            if (value) cursorControl.GetType().GetMethod("TryEnable")!.Invoke(cursorControl, [true, false, false, false, false, true]);
+            else cursorControl.GetType().GetMethod("Pause")!.Invoke(cursorControl, null);
+        }
         T Control<T>(string name) where T : class => (T)window.FindName(name);
         void Set(string name, object? value) => formType.GetField(name, flags)!.SetValue(form, value);
         void Update() => typeof(MainWindow).GetMethod("UpdateStatus", flags)!.Invoke(window, null);
@@ -268,8 +357,7 @@ internal static class Program
 
             trackingField.SetValue(form, System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(trackingField.FieldType));
             Set("statusGaze", Sample(new(-1920, -100), new(0, 440)));
-            Set("hadFreshSample", true);
-            Set("lastNewSampleAt", Environment.TickCount64);
+            observe.Invoke(freshness, [1d, Environment.TickCount64]);
             canvas.Measure(new System.Windows.Size(400, 200));
             canvas.Arrange(new Rect(0, 0, 400, 200));
             gazeLabel.Text = "SDK gaze test sample";
@@ -287,20 +375,20 @@ internal static class Program
             gazeLabel.Text = "SDK gaze outside test sample";
             Check(rawMarker.Visibility == Visibility.Collapsed && correctedMarker.Visibility == Visibility.Visible,
                 "Out-of-bounds gaze must not be plotted at the screen edge");
-            Set("lastNewSampleAt", Environment.TickCount64 - 6000);
+            observe.Invoke(freshness, [2d, Environment.TickCount64 - 6000]);
             Update();
             Check(Text("GazeStateText") == "No fresh gaze" && Text("RawGazeText") == "—" &&
                   rawMarker.Visibility == Visibility.Collapsed && correctedMarker.Visibility == Visibility.Collapsed,
                 "Stale gaze remained visible");
 
-            Set("enabled", true);
+            SetEnabled(true);
             formType.GetMethod("LoseTracking", flags)!.Invoke(form, ["Tracking lost in test."]);
             Check(Text("CursorStateText") == "Waiting to resume" && Text("TrackingText").Contains("Tracking lost in test."),
                 "Tracking loss or automatic recovery state was not displayed");
             formType.GetMethod("Pause", flags)!.Invoke(form, ["Paused in test."]);
             Check(Text("CursorStateText") == "Paused" && Text("TrackingText") == "Paused in test.",
                 "Pausing did not cancel the displayed recovery state");
-            Set("enabled", true);
+            SetEnabled(true);
             statusLabel.Text = "Tracking restored in test.";
             Check(Text("CursorStateText") == "Enabled", "Resumed cursor control was not displayed");
 
@@ -309,7 +397,7 @@ internal static class Program
             Check(Text("SdkStateText") == "Error" && Text("TrackingText") == "Beam error: diagnostic details.",
                 "SDK error or full diagnostic message was lost");
             Set("trackingFaulted", false);
-            Set("enabled", false);
+            SetEnabled(false);
             var settings = formType.GetField("settings", flags)!.GetValue(form)!;
             var changed = settings.GetType().GetMethod("<Clone>$")!.Invoke(settings, null)!;
             changed.GetType().GetProperty("UseKalman")!.SetValue(changed, false);
@@ -434,10 +522,52 @@ internal static class Program
               (Forms.Keys)current.GetType().GetProperty("GameRightClickKey")!.GetValue(current)! == Forms.Keys.F15,
             "Game Bridge key bindings did not reach the settings draft");
 
-        var recording = legacy.GetType().GetField("startingRecording", flags)!;
-        recording.SetValue(legacy, true);
+        Control<Wpf.ComboBox>("GameRightClickKey").SelectedItem = Forms.Keys.F13;
+        Invalid("F13' is assigned to both Rotate to next candidate and Right-click target");
+        new WindowInteropHelper(window).EnsureHandle();
+        bool errorDialogSeen = false;
+        Exception? dialogFailure = null;
+        var errorTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+        errorTimer.Tick += (_, _) =>
+        {
+            var dialog = PresentationSource.CurrentSources.Cast<PresentationSource>().OfType<HwndSource>()
+                .Select(source => source.RootVisual).OfType<Window>()
+                .FirstOrDefault(candidate => candidate is ErrorWindow);
+            if (dialog == null) return;
+            errorTimer.Stop();
+            errorDialogSeen = true;
+            try
+            {
+                string text = ((Wpf.TextBlock)dialog.FindName("ErrorMessage")).Text;
+                Check(text.Contains("F13") && text.Contains("Rotate to next candidate") && text.Contains("Right-click target"),
+                    "Configuration dialog did not identify both conflicting actions");
+                Check(dialog.Owner == window && dialog.Title == "Configuration" &&
+                      ((Wpf.TextBlock)dialog.FindName("ErrorHeading")).Text == "Configuration error" &&
+                      System.Windows.Automation.AutomationProperties.GetName((Wpf.Button)dialog.FindName("CloseError")) ==
+                          "Close configuration error" &&
+                      dialog.Background is SolidColorBrush brush &&
+                      brush.Color == (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#11141C"),
+                    "Configuration dialog is not owned and styled like the main window");
+                var button = (Wpf.Button)dialog.FindName("CloseError");
+                ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
+            }
+            catch (Exception ex) { dialogFailure = ex; dialog.Close(); }
+        };
+        errorTimer.Start();
+        try { Control<Wpf.Button>("ApplyButton").RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent)); }
+        finally { errorTimer.Stop(); }
+        if (dialogFailure != null) throw dialogFailure;
+        Check(errorDialogSeen && ReferenceEquals(original, settingsField.GetValue(legacy)),
+            "Conflicting keys were applied or the WPF error dialog was not shown");
+        Control<Wpf.ComboBox>("GameRightClickKey").SelectedItem = Forms.Keys.F11;
+        Invalid("F11' is assigned to both Right-click target and Hold-to-move");
+        Control<Wpf.ComboBox>("GameRightClickKey").SelectedItem = Forms.Keys.F15;
+
+        object recordingController = legacy.GetType().GetField("recordingController", flags)!.GetValue(legacy)!;
+        var recording = recordingController.GetType().GetField("starting", flags)!;
+        recording.SetValue(recordingController, true);
         string? error = (string?)legacy.GetType().GetMethod("ApplySettingsFromUi", flags)!.Invoke(legacy, [current]);
-        recording.SetValue(legacy, false);
+        recording.SetValue(recordingController, false);
         Check(error != null && error.Contains("Stop the recording") && ReferenceEquals(original, settingsField.GetValue(legacy)),
             "Recording safety did not prevent applying settings");
 
@@ -586,8 +716,9 @@ internal static class Program
             Check((int)persisted.GetType().GetProperty("SelectionBorderWidth")!.GetValue(persisted)! == 9 &&
                   Equals(persisted, settings.GetValue(legacy)),
                 "Overwriting the active profile did not immediately update and persist the overlay");
-            var recording = legacy.GetType().GetField("startingRecording", flags)!;
-            recording.SetValue(legacy, true);
+            object recordingController = legacy.GetType().GetField("recordingController", flags)!.GetValue(legacy)!;
+            var recording = recordingController.GetType().GetField("starting", flags)!;
+            recording.SetValue(recordingController, true);
             active.SelectedItem = "Beam";
             Check((string)active.SelectedItem == "Neon" &&
                   ((Wpf.TextBlock)window.FindName("ActiveOverlayMessage")).Text.Contains("Stop the recording") &&
@@ -599,7 +730,7 @@ internal static class Program
             Check(Control<Wpf.TextBlock>("OverlayMessage").Text.Contains("Stop the recording") &&
                   Equals(persisted, settings.GetValue(legacy)),
                 "Recording did not block visual profile saving");
-            recording.SetValue(legacy, false);
+            recording.SetValue(recordingController, false);
             path.SetValue(legacy, System.IO.Path.Combine(file, "settings.json"));
             active.SelectedItem = "Teal";
             Check((string)active.SelectedItem == "Neon" &&
@@ -852,11 +983,60 @@ internal static class Program
         var view = (Forms.Control)legacy.GetType().GetField("gameBridgeView", flags)!.GetValue(legacy)!;
         var type = view.GetType();
         var bridgeType = typeof(MainWindow).Assembly.GetType("EyeTrackerMouse.GameBridge")!;
-        var bridge = Activator.CreateInstance(bridgeType, [0])!;
-        type.GetField("bridge", flags)!.SetValue(view, bridge);
+        object controller = type.GetField("controller", flags)!.GetValue(view)!;
+        CheckSharedController();
+        var bridgeField = controller.GetType().GetField("bridge", flags)!;
+        var factoryField = controller.GetType().GetField("createBridge", flags)!;
+        var bridgeConstructor = bridgeType.GetConstructor([typeof(int)])!;
+        void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+        void CheckSharedController() =>
+            Check(ReferenceEquals(controller, legacy.GetType().GetField("gameBridgeController", flags)!.GetValue(legacy)),
+                "The host and Game Bridge view do not share the same controller");
+        var nav = (Wpf.RadioButton)window.FindName("GameNav");
+        nav.IsChecked = true;
+        var listener = (Wpf.Button)window.FindName("BridgeListenerButton");
+        factoryField.SetValue(controller, Expression.Lambda(factoryField.FieldType,
+            Expression.Throw(Expression.New(typeof(SocketException).GetConstructor([typeof(int)])!,
+                Expression.Constant(10048)), bridgeType)).Compile());
+        bool bridgeErrorSeen = false;
+        Exception? bridgeDialogFailure = null;
+        var errorTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+        errorTimer.Tick += (_, _) =>
+        {
+            var dialog = PresentationSource.CurrentSources.Cast<PresentationSource>().OfType<HwndSource>()
+                .Select(source => source.RootVisual).OfType<ErrorWindow>().FirstOrDefault();
+            if (dialog == null) return;
+            errorTimer.Stop();
+            bridgeErrorSeen = true;
+            try
+            {
+                Check(dialog.Owner == window && dialog.Title == "Game bridge" &&
+                      ((Wpf.TextBlock)dialog.FindName("ErrorHeading")).Text == "Game bridge error" &&
+                      System.Windows.Automation.AutomationProperties.GetName((Wpf.Button)dialog.FindName("CloseError")) ==
+                          "Close game bridge error" &&
+                      ((Wpf.TextBlock)dialog.FindName("ErrorMessage")).Text.Contains("localhost:47321") &&
+                      dialog.Background is SolidColorBrush brush &&
+                      brush.Color == (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#11141C"),
+                    "Game Bridge listener error was not shown in the themed owned dialog");
+                ((IInvokeProvider)new ButtonAutomationPeer((Wpf.Button)dialog.FindName("CloseError"))
+                    .GetPattern(PatternInterface.Invoke)).Invoke();
+            }
+            catch (Exception ex) { bridgeDialogFailure = ex; dialog.Close(); }
+        };
+        errorTimer.Start();
+        try { listener.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent)); }
+        finally { errorTimer.Stop(); }
+        if (bridgeDialogFailure != null) throw bridgeDialogFailure;
+        Check(bridgeErrorSeen && bridgeField.GetValue(controller) == null,
+            "Listener failure was hidden or left a listener running");
+        factoryField.SetValue(controller, Expression.Lambda(factoryField.FieldType,
+            Expression.New(bridgeConstructor, Expression.Constant(0))).Compile());
+        listener.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+        object bridge = bridgeField.GetValue(controller) ?? throw new Exception("WPF did not start the listener");
         int port = (int)bridgeType.GetProperty("Port")!.GetValue(bridge)!;
         using var sender = new UdpClient();
-        void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+        Check(((Wpf.TextBlock)window.FindName("BridgeListenerLabel")).Text == "Stop listening",
+            "Listener startup did not update WPF");
         void Send(string json, long expected)
         {
             byte[] data = Encoding.UTF8.GetBytes(json);
@@ -869,12 +1049,10 @@ internal static class Program
         }
         void Refresh()
         {
-            type.GetField("nextDiagnosticsUpdate", flags)!.SetValue(view, 0L);
+            controller.GetType().GetField("nextDiagnosticsUpdate", flags)!.SetValue(controller, 0L);
             type.GetMethod("RefreshState", flags)!.Invoke(view, null);
         }
 
-        var nav = (Wpf.RadioButton)window.FindName("GameNav");
-        nav.IsChecked = true;
         Check(((Wpf.TextBlock)window.FindName("BridgeSelectionLabel")).Text == "Start Gaze Selection Overlay" &&
               ((Wpf.TextBlock)window.FindName("BridgeClickLabel")).Text == "Enable target clicks",
             "Game Bridge action labels still contain the selection-test or hotkey suffix");
@@ -892,7 +1070,7 @@ internal static class Program
             button.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
             Check(message.Text.Contains(action) && message.Text.Contains("not implemented") &&
                   profiles.Items.Count == 1 && ReferenceEquals(profiles.SelectedItem, selectedProfile) &&
-                  ReferenceEquals(type.GetField("bridge", flags)!.GetValue(view), bridge),
+                  ReferenceEquals(bridgeField.GetValue(controller), bridge),
                 $"{action} profile preview changed the profile or game bridge");
         }
 
@@ -924,19 +1102,66 @@ internal static class Program
         Refresh();
         Check(list.Items.Count == 1 && ReferenceEquals(row, list.Items[0]) && ReferenceEquals(row, list.SelectedItem),
             "Removing a target reset an unchanged row");
-        IntPtr handle = view.Handle;
+        object hotkeyWindow = legacy.GetType().GetField("gameBridgeHotkeyWindow", flags)!.GetValue(legacy)!;
+        var hotkeyHandle = hotkeyWindow.GetType().GetProperty("Handle")!;
+        IntPtr handle = (IntPtr)hotkeyHandle.GetValue(hotkeyWindow)!;
         ((Wpf.RadioButton)window.FindName("StatusNav")).IsChecked = true;
         nav.IsChecked = true;
-        Check(view.IsHandleCreated && view.Handle == handle && ReferenceEquals(row, list.SelectedItem) &&
+        Check(handle != IntPtr.Zero && (IntPtr)hotkeyHandle.GetValue(hotkeyWindow)! == handle &&
+              ReferenceEquals(row, list.SelectedItem) &&
               ReferenceEquals(profiles.SelectedItem, selectedProfile),
-            "Navigation recreated the game bridge message handle or lost list selection");
-        type.GetMethod("SetRecording")!.Invoke(view, [true]);
+            "Navigation recreated the game hotkey window or lost list selection");
+        var selectionButton = (Wpf.Button)window.FindName("BridgeSelectionButton");
+        var clickButton = (Wpf.Button)window.FindName("BridgeClickButton");
+        selectionButton.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+        Check(((Wpf.TextBlock)window.FindName("BridgeSelectionLabel")).Text == "Stop Gaze Selection Overlay" &&
+              clickButton.IsEnabled, "WPF selection action did not update the shared controller");
+        clickButton.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+        Check(((Wpf.TextBlock)window.FindName("BridgeClickLabel")).Text == "Disable target clicks",
+            "WPF target click action did not update the shared controller");
+        controller.GetType().GetMethod("SetRecording")!.Invoke(controller, [true]);
         Check(!((Wpf.Button)window.FindName("BridgeListenerButton")).IsEnabled &&
-              !((Wpf.Button)window.FindName("BridgeClickButton")).IsEnabled,
+              !clickButton.IsEnabled &&
+              ((Wpf.TextBlock)window.FindName("BridgeClickLabel")).Text == "Enable target clicks",
             "Passive recording did not disable bridge actions");
-        type.GetMethod("SetRecording")!.Invoke(view, [false]);
-        Check(!((Wpf.Button)window.FindName("BridgeClickButton")).IsEnabled,
+        clickButton.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+        Check(((Wpf.TextBlock)window.FindName("BridgeClickLabel")).Text == "Enable target clicks",
+            "WPF enabled target clicks during passive recording");
+        selectionButton.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+        selectionButton.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+        Check(!clickButton.IsEnabled &&
+              ((Wpf.TextBlock)window.FindName("BridgeClickLabel")).Text == "Enable target clicks",
+            "Restarting selection during recording enabled target clicks");
+        listener.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+        Check(ReferenceEquals(bridgeField.GetValue(controller), bridge),
+            "WPF stopped the listener while passive recording was active");
+        controller.GetType().GetMethod("SetRecording")!.Invoke(controller, [false]);
+        Check(((Wpf.Button)window.FindName("BridgeListenerButton")).IsEnabled &&
+              clickButton.IsEnabled &&
+              ((Wpf.TextBlock)window.FindName("BridgeClickLabel")).Text == "Enable target clicks",
             "Target clicks must remain opt-in after recording");
+        selectionButton.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+        Check(!clickButton.IsEnabled &&
+              ((Wpf.TextBlock)window.FindName("BridgeSelectionLabel")).Text == "Start Gaze Selection Overlay",
+            "Stopping WPF selection did not disable target clicks");
+        Send("""{"k":"ui","screen":"combat","win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1},"nodes":[{"id":"latest","cls":"Button","rect":[800,700,50,50],"z":13,"enabled":true,"hovered":false}]}""", 5);
+        controller.GetType().GetMethod("SetDiagnosticsVisible")!.Invoke(controller, [false]);
+        Check(list.Visibility == Visibility.Collapsed && list.Items.Count == 0,
+            "WPF did not reflect diagnostics hidden directly on the controller");
+        controller.GetType().GetMethod("SetDiagnosticsVisible")!.Invoke(controller, [true]);
+        Check(list.Visibility == Visibility.Visible && list.Items.Count == 1 &&
+              (string)TypeDescriptor.GetProperties(list.Items[0])["Id"]!.GetValue(list.Items[0])! == "latest",
+            "WPF did not show the latest controller snapshot without a view refresh");
+        ((Wpf.Button)window.FindName("BridgeOverlayButton")).RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+        Check(((Wpf.TextBlock)window.FindName("BridgeOverlayLabel")).Text == "Hide test overlay",
+            "WPF did not reflect the controller's overlay change");
+        listener.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
+        Check(list.Items.Count == 0 &&
+              ((Wpf.TextBlock)window.FindName("BridgeListenerLabel")).Text == "Start listening" &&
+              !((Wpf.Button)window.FindName("BridgeOverlayButton")).IsEnabled &&
+              !((Wpf.Button)window.FindName("BridgeSelectionButton")).IsEnabled,
+            "WPF did not clear bridge diagnostics and actions after external listener shutdown");
+        using var rebound = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
         toggle.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
         Check(list.Visibility == Visibility.Collapsed, "Game list did not hide");
     }
