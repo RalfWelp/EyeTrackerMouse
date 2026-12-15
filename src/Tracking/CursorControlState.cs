@@ -1,6 +1,11 @@
 namespace EyeTrackerMouse;
 
 internal enum CursorEnableResult { Enabled, Blocked, NoFreshGaze }
+internal enum TrackingLossAction { AlreadyPaused, Paused, Waiting, Expired, ReleaseFailed }
+internal readonly record struct TrackingLossResult(
+    TrackingLossAction Action, bool ReleaseSucceeded = true, bool RecoveryStarted = false);
+internal enum TrackingResumeAction { NotWaiting, Resumed, Expired }
+internal readonly record struct TrackingResumeResult(TrackingResumeAction Action, bool ReleaseSucceeded = true);
 
 internal sealed class CursorControlState(Action resetFilter, Func<bool> releaseClick, Func<long> timestamp)
 {
@@ -51,4 +56,31 @@ internal sealed class CursorControlState(Action resetFilter, Func<bool> releaseC
     }
 
     public bool RecoveryExpired(long now, int maximumMs) => recovery.Expired(now, maximumMs);
+
+    public TrackingLossResult OnTrackingLost(bool autoResume, int maximumMs)
+    {
+        bool started = false;
+        if (Enabled && autoResume)
+        {
+            if (!StartRecovery()) return new(TrackingLossAction.ReleaseFailed, Pause());
+            started = true;
+        }
+        else if (Enabled)
+        {
+            return new(TrackingLossAction.Paused, Pause());
+        }
+
+        if (WaitingForResume && RecoveryExpired(timestamp(), maximumMs))
+            return new(TrackingLossAction.Expired, Pause(), started);
+        if (WaitingForResume)
+            return new(TrackingLossAction.Waiting, RecoveryStarted: started);
+        return new(TrackingLossAction.AlreadyPaused);
+    }
+
+    public TrackingResumeResult OnFreshGaze(int maximumMs)
+    {
+        if (!WaitingForResume) return new(TrackingResumeAction.NotWaiting);
+        if (Resume(timestamp(), maximumMs)) return new(TrackingResumeAction.Resumed);
+        return new(TrackingResumeAction.Expired, Pause());
+    }
 }

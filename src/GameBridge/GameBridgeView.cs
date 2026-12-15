@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Net.Sockets;
-using EyeTrackerMouse.Targeting;
 
 namespace EyeTrackerMouse;
 
@@ -46,7 +45,7 @@ internal sealed class GameBridgeView : UserControl
     {
         bool hotkeysChanged = controller.SetSettings(settings, hotkeyWindow.Handle);
         if (hotkeysChanged && SelectionRequested) RefreshState();
-        else SyncSelectionControls();
+        else RenderState();
     }
 
     internal GameBridgeView(GameBridgeController controller, GameBridgeRuntime runtime, GameSelectionHotkeyWindow hotkeyWindow)
@@ -140,12 +139,6 @@ internal sealed class GameBridgeView : UserControl
 
     private void SyncControllerState()
     {
-        bool listening = controller.ActiveBridge != null;
-        toggle.Enabled = !selection.Recording;
-        toggle.Text = listening ? "Stop listening" : "Start listening";
-        overlayToggle.Enabled = listening;
-        overlayToggle.Text = controller.OverlayRequested ? "Hide test overlay" : "Show test overlay";
-        selectionToggle.Enabled = listening && hotkeyWindow.Handle != IntPtr.Zero;
         RenderState();
     }
 
@@ -184,65 +177,24 @@ internal sealed class GameBridgeView : UserControl
         controller.ToggleClicks();
     }
 
-    private void SyncSelectionControls()
-    {
-        bool hotkeysAvailable = hotkeyWindow.Handle != IntPtr.Zero;
-        selectionToggle.Enabled = controller.ActiveBridge != null && hotkeysAvailable;
-        clickToggle.Enabled = controller.ActiveBridge != null && hotkeysAvailable &&
-            SelectionRequested && !selection.Recording;
-        clickToggle.Text = selection.ClicksRequested ? "Disable target clicks" : "Enable target clicks";
-        selectionToggle.Text = SelectionRequested ? "Stop Gaze Selection Overlay" : "Start Gaze Selection Overlay";
-        if (selection.Error != null) selectionInfo.Text = selection.Error;
-    }
-
     private void RefreshState() => runtime.Refresh();
 
     private void RenderState()
     {
-        SyncSelectionControls();
-        if (controller.ActiveBridge is not GameBridge bridge)
-        {
-            status.Text = $"Not listening. Start the receiver on 127.0.0.1:{GameBridge.DefaultPort}.";
-            snapshotInfo.Text = "No game snapshot.";
-            clickInfo.Text = "No click received.";
-            errorInfo.Text = "";
-            selectionInfo.Text = selection.Error ?? "Gaze selection overlay off.";
-            return;
-        }
-
-        GameBridgeStatus bridgeStatus = runtime.Status
-            ?? throw new InvalidOperationException("The game listener has not been refreshed.");
-        GameBridgeState current = bridgeStatus.State;
-        double age = bridgeStatus.SnapshotAgeSeconds;
-        string connection = current.LastSnapshotTicks == 0 ? "Waiting for a game snapshot" :
-            age <= 2 ? "Receiving snapshots" : $"Snapshot stale ({age:F1} s old)";
-        bool selectionReady = runtime.SelectionReady;
-        bool showOverlay = bridgeStatus.ShowOverlay;
-        string overlayStatus = !controller.OverlayRequested ? "" :
-            showOverlay ? " | Overlay visible" : " | Overlay waiting for fresh data and focused game";
-        status.Text = $"{connection} | localhost:{bridge.Port} | Snapshots: {current.Snapshots} | " +
-            $"Clicks: {current.Clicks} | Invalid: {current.InvalidMessages}{overlayStatus}";
-        errorInfo.Text = current.Error == null ? "" : $"Receiver / message error: {current.Error}";
-        selectionInfo.Text = selection.Error ?? (!SelectionRequested ? "Gaze selection overlay off." :
-            !selectionReady ? "Gaze selection: waiting for focused game and fresh snapshot." :
-            current.Snapshot?.Aim is GameAim { IsSupported: false } unsupported
-                ? $"Card aiming for {unsupported.TargetType} is not supported; no target action will be sent." :
-            current.Snapshot?.Aim is GameAim { Targets.Length: 0 }
-                ? "No valid visible card target or play zone is available." :
-            selection.Current is SelectedCandidate selected
-                ? $"Gaze selection: {selected.Node.Id} ({controller.Settings.GameRotateLeftKey}/{controller.Settings.GameRotateRightKey}; " +
-                    (selection.ClicksRequested ? $"{controller.Settings.GameLeftClickKey} left / {controller.Settings.GameRightClickKey} right)." : "target clicks disabled).")
-                : "Gaze selection: waiting for a stable, valid gaze.");
-        if (current.Snapshot is GameSnapshot snapshot)
-        {
-            GameWindow window = snapshot.Window;
-            snapshotInfo.Text = $"Screen: {snapshot.Screen} | Window: {window.X}, {window.Y}, " +
-                $"{window.Width} × {window.Height} | Scale: {window.Scale:F2} | Elements: {snapshot.Nodes.Length}";
-        }
-        if (current.LastClick is GameClick click)
-            clickInfo.Text = $"Last click: {click.Button} at {click.Cursor[0]:0.##}, {click.Cursor[1]:0.##} | " +
-                $"Element: {click.NodeId ?? "(none)"} | Screen: {click.Screen} | " +
-                $"Gesture: {(click.IsDrag == true ? "drag" : click.IsDrag == false ? "click" : "unknown")}";
+        GameBridgeDisplayState state = GameBridgeDisplayState.Create(controller, runtime, hotkeyWindow);
+        toggle.Text = state.ListenerText;
+        overlayToggle.Text = state.OverlayText;
+        selectionToggle.Text = state.SelectionText;
+        clickToggle.Text = state.ClickText;
+        toggle.Enabled = state.ListenerAvailable;
+        overlayToggle.Enabled = state.OverlayAvailable;
+        selectionToggle.Enabled = state.SelectionAvailable;
+        clickToggle.Enabled = state.ClickAvailable;
+        status.Text = state.ConnectionStatus;
+        snapshotInfo.Text = state.SnapshotStatus;
+        clickInfo.Text = state.ClickStatus;
+        errorInfo.Text = state.ErrorStatus;
+        selectionInfo.Text = state.SelectionStatus;
     }
 
     protected override void Dispose(bool disposing)

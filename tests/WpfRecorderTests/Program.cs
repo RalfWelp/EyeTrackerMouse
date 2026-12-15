@@ -11,6 +11,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Beam = Eyeware.BeamEyeTracker;
 using WpfPrimitives = System.Windows.Controls.Primitives;
 using Wpf = System.Windows.Controls;
 using Forms = System.Windows.Forms;
@@ -129,6 +130,7 @@ internal static class Program
         }
         if (Run("DirectCursor"))
         {
+            CursorMovementTests.Run();
             var hold = Control<Wpf.RadioButton>("HoldMode");
             hold.ApplyTemplate();
             var holdPeer = new RadioButtonAutomationPeer(hold);
@@ -140,7 +142,11 @@ internal static class Program
             TestDirectCursorPage(window, legacy);
         }
         if (Run("Layout")) TestFocusOutlines(window);
-        if (Run("Status")) TestStatus();
+        if (Run("Status"))
+        {
+            TestStatus();
+            TestBeamSampleMapping();
+        }
         if (Run("Correction"))
         {
             TestCorrection(window, legacy);
@@ -205,6 +211,12 @@ internal static class Program
     {
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var direct = (Wpf.RadioButton)window.FindName("DirectCursorNav");
+        direct.IsChecked = true;
+        var tabs = (Forms.TabControl)legacy.GetType().GetField("tabs", flags)!.GetValue(legacy)!;
+        if (tabs.SelectedIndex != 0) throw new Exception("Direct Cursor Control did not select the status tab");
+        ((Wpf.RadioButton)window.FindName("RecorderNav")).IsChecked = true;
+        if (tabs.SelectedIndex != 2 || !(bool)legacy.GetType().GetField("settingsOpen", flags)!.GetValue(legacy)!)
+            throw new Exception("Navigation did not synchronize the legacy tab and its configuration safety state");
         direct.IsChecked = true;
         if (((Wpf.ScrollViewer)window.FindName("DirectPage")).Visibility != Visibility.Visible ||
             ((Forms.Integration.WindowsFormsHost)window.FindName("LegacyHost")).Visibility != Visibility.Hidden ||
@@ -314,17 +326,61 @@ internal static class Program
         }
     }
 
+    private static void TestBeamSampleMapping()
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        Type type = typeof(MainWindow).Assembly.GetType("EyeTrackerMouse.BeamTrackingClient")!;
+        object client = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
+        type.GetField("stateGate", flags)!.SetValue(client, new object());
+        var stateField = type.GetField("latestState", flags)!;
+        var receptionField = type.GetField("receptionStatus", flags)!;
+        var failureField = type.GetField("callbackFailure", flags)!;
+        var read = type.GetMethod("ReadTrackingSample")!;
+        Beam.UserState state = Beam.UserState.Create();
+        stateField.SetValue(client, state);
+
+        void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+        (bool Valid, bool Receiving) Read()
+        {
+            object observation = read.Invoke(client, null)!;
+            Type resultType = observation.GetType();
+            return ((bool)resultType.GetProperty("Valid")!.GetValue(observation)!,
+                (bool)resultType.GetProperty("Receiving")!.GetValue(observation)!);
+        }
+
+        Check(Read() == (false, false), "Empty Beam data should report no tracking stream");
+        receptionField.SetValue(client, (int)Beam.TrackingDataReceptionStatus.ReceivingTrackingData);
+        Check(Read() == (false, true), "Receiving Beam data without valid gaze should report tracking loss");
+        state.TimestampInSeconds = 42;
+        state.UnifiedScreenGaze.Confidence = Beam.TrackingConfidence.High;
+        stateField.SetValue(client, state);
+        receptionField.SetValue(client, (int)Beam.TrackingDataReceptionStatus.NotReceivingTrackingData);
+        Check(Read() == (true, true), "Valid Beam gaze should be accepted even before reception status updates");
+        var failure = new InvalidOperationException("callback failure");
+        failureField.SetValue(client, failure);
+        try { read.Invoke(client, null); throw new Exception("Beam callback failure was ignored"); }
+        catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException error &&
+                                                   ReferenceEquals(error.InnerException, failure)) { }
+    }
+
     private static void TestStatus()
     {
+        TrackingGazeDisplayStateTests.Run();
         var window = new MainWindow();
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var form = (Forms.Form)typeof(MainWindow).GetField("legacyForm", flags)!.GetValue(window)!;
         var formType = form.GetType();
+        TestTrackingTimerWithWpf(formType.GetField("timer", flags)!.GetValue(form)!);
         var assembly = formType.Assembly;
-        var trackingField = formType.GetField("tracking", flags)!;
+        object trackingConnection = formType.GetField("trackingConnection", flags)!.GetValue(form)!;
+        var trackingProperty = trackingConnection.GetType().GetProperty("Current")!;
         object freshness = formType.GetField("freshness", flags)!.GetValue(form)!;
         var observe = freshness.GetType().GetMethod("Observe")!;
         object cursorControl = formType.GetField("cursorControl", flags)!.GetValue(form)!;
+        object connectionDisplay = formType.GetProperty("ConnectionDisplay", flags)!.GetValue(form)!;
+        var setConnectionFaulted = connectionDisplay.GetType().GetMethod("SetFaulted")!;
+        var setConnectionDisconnected = connectionDisplay.GetType().GetMethod("SetDisconnected")!;
+        var setConnectionConnected = connectionDisplay.GetType().GetMethod("SetConnected")!;
         void SetEnabled(bool value)
         {
             if (value) cursorControl.GetType().GetMethod("TryEnable")!.Invoke(cursorControl, [true, false, false, false, false, true]);
@@ -337,10 +393,15 @@ internal static class Program
         string Text(string name) => Control<Wpf.TextBlock>(name).Text;
         var gazeLabel = (Forms.Label)formType.GetField("gazeStatus", flags)!.GetValue(form)!;
         var statusLabel = (Forms.Label)formType.GetField("status", flags)!.GetValue(form)!;
+        var toggleButton = (Forms.Button)formType.GetField("toggle", flags)!.GetValue(form)!;
+        object display = formType.GetProperty("TrackingDisplay", flags)!.GetValue(form)!;
+        void SetDisplay(string name, string value) => display.GetType().GetProperty(name)!.SetValue(display, value);
         var canvas = Control<Wpf.Canvas>("GazeMap");
         var rawMarker = Control<System.Windows.Shapes.Ellipse>("RawMarker");
         var correctedMarker = Control<System.Windows.Shapes.Ellipse>("CorrectedMarker");
-        var sampleType = formType.GetNestedType("StatusGazeSample", BindingFlags.NonPublic)!;
+        var sampleType = assembly.GetType("EyeTrackerMouse.StatusGazeSample")!;
+        object gazeDisplay = formType.GetProperty("GazeDisplay", flags)!.GetValue(form)!;
+        var setGaze = gazeDisplay.GetType().GetMethod("Set")!;
         var confidenceType = assembly.GetType("Eyeware.BeamEyeTracker.TrackingConfidence")!;
         object Sample(System.Drawing.PointF raw, System.Drawing.PointF corrected) =>
             Activator.CreateInstance(sampleType, raw, corrected, Enum.Parse(confidenceType, "High"),
@@ -355,15 +416,17 @@ internal static class Program
                   Text("SettingsText").Contains("Adaptive measurement"),
                 "Calibration availability or detailed settings were lost");
 
-            trackingField.SetValue(form, System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(trackingField.FieldType));
-            Set("statusGaze", Sample(new(-1920, -100), new(0, 440)));
+            trackingProperty.SetValue(trackingConnection, System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(trackingProperty.PropertyType));
+            setConnectionConnected.Invoke(connectionDisplay, null);
+            setGaze.Invoke(gazeDisplay, [Sample(new(-1920, -100), new(0, 440))]);
             observe.Invoke(freshness, [1d, Environment.TickCount64]);
             canvas.Measure(new System.Windows.Size(400, 200));
             canvas.Arrange(new Rect(0, 0, 400, 200));
-            gazeLabel.Text = "SDK gaze test sample";
+            SetDisplay("GazeStatus", "SDK gaze test sample");
             Check(Text("SdkStateText") == "Connected" && Text("GazeStateText") == "Receiving" &&
                   Text("RawGazeText").Contains("-1920") && Text("CorrectedGazeText").Contains("440") &&
-                  Text("ConfidenceText") == "SDK confidence: High",
+                  Text("ConfidenceText") == "SDK confidence: High" &&
+                  Text("GazeText") == gazeLabel.Text && gazeLabel.Text == "SDK gaze test sample",
                 "Fresh gaze data did not update the status dashboard");
             Check(rawMarker.Visibility == Visibility.Visible && correctedMarker.Visibility == Visibility.Visible &&
                   Math.Abs(Wpf.Canvas.GetLeft(rawMarker) + rawMarker.Width / 2 - 10) < 0.01 &&
@@ -371,8 +434,8 @@ internal static class Program
                   Math.Abs(Wpf.Canvas.GetTop(correctedMarker) + correctedMarker.Height / 2 - 100) < 0.01,
                 "Gaze map did not preserve virtual desktop coordinates and aspect ratio");
 
-            Set("statusGaze", Sample(new(1920, 0), new(0, 440)));
-            gazeLabel.Text = "SDK gaze outside test sample";
+            setGaze.Invoke(gazeDisplay, [Sample(new(1920, 0), new(0, 440))]);
+            SetDisplay("GazeStatus", "SDK gaze outside test sample");
             Check(rawMarker.Visibility == Visibility.Collapsed && correctedMarker.Visibility == Visibility.Visible,
                 "Out-of-bounds gaze must not be plotted at the screen edge");
             observe.Invoke(freshness, [2d, Environment.TickCount64 - 6000]);
@@ -389,14 +452,15 @@ internal static class Program
             Check(Text("CursorStateText") == "Paused" && Text("TrackingText") == "Paused in test.",
                 "Pausing did not cancel the displayed recovery state");
             SetEnabled(true);
-            statusLabel.Text = "Tracking restored in test.";
+            SetDisplay("TrackingStatus", "Tracking restored in test.");
             Check(Text("CursorStateText") == "Enabled", "Resumed cursor control was not displayed");
 
-            Set("trackingFaulted", true);
-            statusLabel.Text = "Beam error: diagnostic details.";
-            Check(Text("SdkStateText") == "Error" && Text("TrackingText") == "Beam error: diagnostic details.",
+            setConnectionFaulted.Invoke(connectionDisplay, null);
+            SetDisplay("TrackingStatus", "Beam error: diagnostic details.");
+            Check(Text("SdkStateText") == "Error" && Text("TrackingText") == "Beam error: diagnostic details." &&
+                  statusLabel.Text == Text("TrackingText"),
                 "SDK error or full diagnostic message was lost");
-            Set("trackingFaulted", false);
+            setConnectionDisconnected.Invoke(connectionDisplay, null);
             SetEnabled(false);
             var settings = formType.GetField("settings", flags)!.GetValue(form)!;
             var changed = settings.GetType().GetMethod("<Clone>$")!.Invoke(settings, null)!;
@@ -411,11 +475,61 @@ internal static class Program
                   Text("RecoveryStateText").Contains("off") && Text("RecoveryStateText").Contains("800") &&
                   Text("SettingsText").Contains("Adaptive measurement"),
                 "Active settings summary or detailed parameters did not update");
+            SetDisplay("ToggleText", "Test cursor action");
+            Check(toggleButton.Text == "Test cursor action" &&
+                  (string)Control<Wpf.Button>("ToggleButton").Content == "Test cursor action",
+                "Cursor action did not update both interfaces");
+            statusLabel.Dispose();
+            gazeLabel.Dispose();
+            toggleButton.Dispose();
+            setConnectionConnected.Invoke(connectionDisplay, null);
+            setGaze.Invoke(gazeDisplay, [Sample(new(0, 0), new(10, 10))]);
+            observe.Invoke(freshness, [3d, Environment.TickCount64]);
+            SetDisplay("TrackingStatus", "Tracking without WinForms controls");
+            SetDisplay("GazeStatus", "Fresh gaze without WinForms controls");
+            SetDisplay("ToggleText", "Action without WinForms controls");
+            Check(Text("TrackingText") == "Tracking without WinForms controls" &&
+                  Text("DirectTrackingText") == "Tracking without WinForms controls" &&
+                  Text("GazeText") == "Fresh gaze without WinForms controls" &&
+                  (string)Control<Wpf.Button>("ToggleButton").Content == "Action without WinForms controls",
+                "WPF status depended on the disposed WinForms controls");
         }
         finally
         {
-            trackingField.SetValue(form, null);
+            trackingProperty.SetValue(trackingConnection, null);
             form.Dispose();
+        }
+    }
+
+    private static void TestTrackingTimerWithWpf(object timer)
+    {
+        Type type = timer.GetType();
+        var tick = type.GetEvent("Tick")!;
+        var frame = new DispatcherFrame();
+        int thread = Environment.CurrentManagedThreadId;
+        bool observed = false;
+        bool wrongThread = false;
+        EventHandler handler = (_, _) =>
+        {
+            observed = true;
+            wrongThread = Environment.CurrentManagedThreadId != thread;
+            frame.Continue = false;
+        };
+        var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        timeout.Tick += (_, _) => frame.Continue = false;
+        tick.AddEventHandler(timer, handler);
+        try
+        {
+            type.GetMethod("Start")!.Invoke(timer, null);
+            timeout.Start();
+            Dispatcher.PushFrame(frame);
+            if (!observed || wrongThread) throw new Exception("Tracking timer did not tick on the WPF UI thread");
+        }
+        finally
+        {
+            timeout.Stop();
+            type.GetMethod("Stop")!.Invoke(timer, null);
+            tick.RemoveEventHandler(timer, handler);
         }
     }
 
@@ -1050,7 +1164,8 @@ internal static class Program
         void Refresh()
         {
             controller.GetType().GetField("nextDiagnosticsUpdate", flags)!.SetValue(controller, 0L);
-            type.GetMethod("RefreshState", flags)!.Invoke(view, null);
+            object runtime = legacy.GetType().GetField("gameBridgeRuntime", flags)!.GetValue(legacy)!;
+            runtime.GetType().GetMethod("Refresh")!.Invoke(runtime, null);
         }
 
         Check(((Wpf.TextBlock)window.FindName("BridgeSelectionLabel")).Text == "Start Gaze Selection Overlay" &&
@@ -1155,6 +1270,33 @@ internal static class Program
         ((Wpf.Button)window.FindName("BridgeOverlayButton")).RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
         Check(((Wpf.TextBlock)window.FindName("BridgeOverlayLabel")).Text == "Hide test overlay",
             "WPF did not reflect the controller's overlay change");
+        legacy.Enabled = false;
+        Check(!listener.IsEnabled && !selectionButton.IsEnabled,
+            "WPF bridge actions stayed enabled while the backend was disabled");
+        legacy.Enabled = true;
+        Check(listener.IsEnabled && selectionButton.IsEnabled,
+            "WPF bridge actions did not re-enable with the backend");
+        view.Dispose();
+        Send("""{"k":"ui","screen":"after-view","win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1},"nodes":[]}""", 6);
+        var refreshFrame = new DispatcherFrame();
+        long refreshDeadline = Environment.TickCount64 + 3000;
+        var refreshProbe = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
+        refreshProbe.Tick += (_, _) =>
+        {
+            if (((Wpf.TextBlock)window.FindName("BridgeSnapshot")).Text.Contains("after-view") ||
+                Environment.TickCount64 >= refreshDeadline)
+                refreshFrame.Continue = false;
+        };
+        refreshProbe.Start();
+        try { Dispatcher.PushFrame(refreshFrame); }
+        finally { refreshProbe.Stop(); }
+        Check(((Wpf.TextBlock)window.FindName("BridgeConnection")).Text.Contains("Receiving snapshots") &&
+              ((Wpf.TextBlock)window.FindName("BridgeSnapshot")).Text.Contains("after-view"),
+            "WPF bridge status stopped updating after the WinForms view was disposed");
+        controller.GetType().GetMethod("SetRecording")!.Invoke(controller, [true]);
+        Check(!listener.IsEnabled && !clickButton.IsEnabled,
+            "WPF bridge actions did not reflect recording after the WinForms view was disposed");
+        controller.GetType().GetMethod("SetRecording")!.Invoke(controller, [false]);
         listener.RaiseEvent(new RoutedEventArgs(Wpf.Button.ClickEvent));
         Check(list.Items.Count == 0 &&
               ((Wpf.TextBlock)window.FindName("BridgeListenerLabel")).Text == "Start listening" &&

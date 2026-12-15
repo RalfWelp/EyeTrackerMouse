@@ -6,7 +6,7 @@ using EyeTrackerMouse.Targeting;
 
 namespace EyeTrackerMouse;
 
-internal sealed class SelectionOverlay : Form
+internal sealed class SelectionOverlay : Form, ISelectionOverlay
 {
     private GameNode? lastNode;
     private Rectangle lastBounds;

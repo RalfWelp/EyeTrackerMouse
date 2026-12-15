@@ -36,10 +36,12 @@ public partial class MainWindow : Window
         GazeMap.SizeChanged += (_, _) => UpdateGazeMap();
         legacyForm.PageChanged += (_, _) => UpdateNavigation();
         legacyForm.StatusChanged += (_, _) => UpdateStatus();
+        legacyForm.TrackingDisplay.Changed += (_, _) => UpdateStatus();
         legacyForm.RecorderChanged += (_, _) => UpdateRecorder();
         legacyForm.CorrectionChanged += (_, _) => UpdateCorrection();
-        legacyForm.SettingsChanged += (_, _) => RefreshOverlayProfiles();
-        legacyForm.BridgeView.UiChanged += (_, _) => UpdateBridge();
+        legacyForm.SettingsChanged += (_, _) => { RefreshOverlayProfiles(); UpdateBridge(); };
+        legacyForm.BridgeRuntime.Updated += (_, _) => UpdateBridge();
+        legacyForm.EnabledChanged += (_, _) => UpdateBridge();
         legacyForm.BridgeController.DiagnosticsChanged += (_, _) => UpdateDiagnostics();
         DiagnosticList.ItemsSource = diagnosticRows;
         DriftVariant.ItemsSource = legacyForm.RecorderVariants;
@@ -137,19 +139,28 @@ public partial class MainWindow : Window
         updatingStatus = true;
         try
         {
-            MainForm.StatusGazeSample? gaze = legacyForm.CurrentGaze;
+            StatusGazeSample? gaze = legacyForm.GazeDisplay.Current;
             AppSettings settings = legacyForm.CurrentSettings;
-            SdkStateText.Text = legacyForm.SdkFaulted ? "Error" : legacyForm.SdkConnected ? "Connected" : "Disconnected";
-            SdkStateText.Foreground = legacyForm.SdkFaulted ? Brushes.Salmon :
-                legacyForm.SdkConnected ? Brushes.LightGreen : Brushes.LightGray;
+            SdkStateText.Text = legacyForm.ConnectionDisplay.Status switch
+            {
+                TrackingConnectionStatus.Faulted => "Error",
+                TrackingConnectionStatus.Connected => "Connected",
+                _ => "Disconnected"
+            };
+            SdkStateText.Foreground = legacyForm.ConnectionDisplay.Status switch
+            {
+                TrackingConnectionStatus.Faulted => Brushes.Salmon,
+                TrackingConnectionStatus.Connected => Brushes.LightGreen,
+                _ => Brushes.LightGray
+            };
             GazeStateText.Text = gaze != null ? "Receiving" : "No fresh gaze";
             GazeStateText.Foreground = gaze != null ? Brushes.LightGreen : Brushes.LightGray;
             CursorStateText.Text = legacyForm.CursorEnabled ? "Enabled" :
                 legacyForm.WaitingForResume ? "Waiting to resume" : "Paused";
             CursorStateText.Foreground = legacyForm.CursorEnabled ? Brushes.LightGreen :
                 legacyForm.WaitingForResume ? Brushes.Khaki : Brushes.LightGray;
-            TrackingText.Text = legacyForm.TrackingStatus;
-            GazeText.Text = gaze == null ? "No fresh gaze data." : legacyForm.GazeStatus;
+            TrackingText.Text = legacyForm.TrackingDisplay.TrackingStatus;
+            GazeText.Text = gaze == null ? "No fresh gaze data." : legacyForm.TrackingDisplay.GazeStatus;
             RawGazeText.Text = gaze == null ? "—" : $"{gaze.Raw.X:F0}, {gaze.Raw.Y:F0} px";
             CorrectedGazeText.Text = gaze == null ? "—" : $"{gaze.Corrected.X:F0}, {gaze.Corrected.Y:F0} px";
             ConfidenceText.Text = gaze == null ? "SDK confidence: unavailable" : $"SDK confidence: {gaze.Confidence}";
@@ -167,9 +178,9 @@ public partial class MainWindow : Window
                 ? $"Auto resume on · timeout {settings.TrackingTimeoutMs} ms"
                 : $"Auto resume off · timeout {settings.TrackingTimeoutMs} ms";
             InstructionsText.Text = legacyForm.StatusInstructions;
-            DirectTrackingText.Text = legacyForm.TrackingStatus;
+            DirectTrackingText.Text = legacyForm.TrackingDisplay.TrackingStatus;
             SettingsText.Text = legacyForm.ActiveSettings;
-            ToggleButton.Content = legacyForm.ToggleText;
+            ToggleButton.Content = legacyForm.TrackingDisplay.ToggleText;
             ToggleButton.IsEnabled = backendReady && legacyForm.ToggleAvailable;
             ReconnectButton.IsEnabled = backendReady && legacyForm.ReconnectAvailable;
             ContinuousMode.IsChecked = !legacyForm.HoldMode;
@@ -185,7 +196,7 @@ public partial class MainWindow : Window
 
     private void UpdateGazeMap()
     {
-        MainForm.StatusGazeSample? gaze = legacyForm.CurrentGaze;
+        StatusGazeSample? gaze = legacyForm.GazeDisplay.Current;
         GazeMapFrame.Visibility = RawMarker.Visibility = CorrectedMarker.Visibility = Visibility.Collapsed;
         GazeMapPlaceholder.Text = "Waiting for fresh gaze";
         GazeMapPlaceholder.Visibility = gaze == null ? Visibility.Visible : Visibility.Collapsed;
@@ -344,7 +355,8 @@ public partial class MainWindow : Window
 
     private void UpdateBridge()
     {
-        GameBridgeView bridge = legacyForm.BridgeView;
+        GameBridgeDisplayState bridge = GameBridgeDisplayState.Create(
+            legacyForm.BridgeController, legacyForm.BridgeRuntime, legacyForm.BridgeHotkeyWindow);
         BridgeListenerLabel.Text = bridge.ListenerText;
         BridgeOverlayLabel.Text = bridge.OverlayText;
         BridgeSelectionLabel.Text = bridge.SelectionText;
@@ -354,10 +366,10 @@ public partial class MainWindow : Window
         BridgeClick.Text = bridge.ClickStatus;
         BridgeError.Text = bridge.ErrorStatus;
         BridgeSelection.Text = bridge.SelectionStatus;
-        BridgeListenerButton.IsEnabled = backendReady && bridge.ListenerAvailable;
-        BridgeOverlayButton.IsEnabled = backendReady && bridge.OverlayAvailable;
-        BridgeSelectionButton.IsEnabled = backendReady && bridge.SelectionAvailable;
-        BridgeClickButton.IsEnabled = backendReady && bridge.ClickAvailable;
+        BridgeListenerButton.IsEnabled = backendReady && legacyForm.Enabled && bridge.ListenerAvailable;
+        BridgeOverlayButton.IsEnabled = backendReady && legacyForm.Enabled && bridge.OverlayAvailable;
+        BridgeSelectionButton.IsEnabled = backendReady && legacyForm.Enabled && bridge.SelectionAvailable;
+        BridgeClickButton.IsEnabled = backendReady && legacyForm.Enabled && bridge.ClickAvailable;
     }
 
     private void UpdateDiagnostics()

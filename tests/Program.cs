@@ -15,6 +15,12 @@ Directory.CreateDirectory(directory);
 try
 {
     SettingsTransactionTests.Run();
+    TrackingConnectionTests.Run();
+    TrackingPollerTests.Run();
+    TrackingSafetyTransitionTests.Run();
+    DisplayLayoutMonitorTests.Run();
+    NavigationStateTests.Run();
+    TrackingConnectionDisplayStateTests.Run();
     GameSelectionHotkeyTests.Run();
     GameBridgeControllerTests.Run();
     GameBridgeSelectionControllerTests.Run();
@@ -1093,6 +1099,7 @@ try
     {
         try
         {
+            TrackingUpdateTimerTests.Run();
             GameSelectionHotkeyWindowTests.Run();
             GameBridgeRuntimeTests.Run();
             using var form = new SettingsForm(AppSettings.CreateDefault(), _ => null);
@@ -1161,7 +1168,7 @@ try
 
             using (var bridgeController = GameBridgeController.CreateWindows(() => new GameBridge(0)))
             using (var hotkeyWindow = new GameSelectionHotkeyWindow(bridgeController.Selection))
-            using (var runtime = new GameBridgeRuntime(bridgeController, hotkeyWindow))
+            using (var runtime = new GameBridgeRuntime(bridgeController, hotkeyWindow, new WindowsGameBridgeOverlayFactory()))
             using (var selectionView = new GameBridgeView(bridgeController, runtime, hotkeyWindow))
             {
                 var toggleListener = typeof(GameBridgeView).GetMethod("ToggleListener", flags)!;
@@ -1194,7 +1201,7 @@ try
 
             using (var bridgeController = GameBridgeController.CreateWindows(() => new GameBridge(0)))
             using (var hotkeyWindow = new GameSelectionHotkeyWindow(bridgeController.Selection))
-            using (var runtime = new GameBridgeRuntime(bridgeController, hotkeyWindow))
+            using (var runtime = new GameBridgeRuntime(bridgeController, hotkeyWindow, new WindowsGameBridgeOverlayFactory()))
             using (var gameView = new GameBridgeView(bridgeController, runtime, hotkeyWindow))
             using (var sender = new UdpClient())
             {
@@ -1243,7 +1250,7 @@ try
 
             using (var bridgeController = GameBridgeController.CreateWindows(() => new GameBridge(0)))
             using (var hotkeyWindow = new GameSelectionHotkeyWindow(bridgeController.Selection))
-            using (var runtime = new GameBridgeRuntime(bridgeController, hotkeyWindow))
+            using (var runtime = new GameBridgeRuntime(bridgeController, hotkeyWindow, new WindowsGameBridgeOverlayFactory()))
             {
                 bridgeController.Start();
                 bridgeController.ToggleOverlay();

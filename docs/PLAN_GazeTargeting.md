@@ -144,9 +144,22 @@ statt des Handles des WinForms-Controls; bei dessen Verlust werden Auswahl
 und simulierte Eingaben gestoppt.
 Das Fenster bindet weiterhin Aufnahme, Tracking und Game Bridge aneinander.
 Ein vom Control unabhängiger Game-Bridge-Ablauf koordiniert Timer, Hotkeys,
-Overlays und Diagnoseaktualisierung. Er verwendet noch einen WinForms-Timer
-und WinForms-Overlays; Statustexte, Teile der Dialoge, der Anwendungslebenszyklus
-und die Navigation liegen noch in der eingebetteten WinForms-Oberfläche.
+Overlays und Diagnoseaktualisierung. WPF und WinForms beziehen Status und
+Bedienzustand aus einer gemeinsamen Darstellung des Controllers und Ablaufs;
+die WPF-Anzeige benötigt das Game-Bridge-WinForms-Control nicht mehr. Der Ablauf
+verwendet einen Dispatcher-Timer und bezieht die weiterhin WinForms-basierten
+Windows-Overlays über Schnittstellen. Der Beam-Verbindungslebenszyklus, die
+zugehörigen Bildschirmgrenzen sowie das Einlesen und die Frischebewertung der
+Tracking-Samples liegen außerhalb des Hauptfensters. Der Tracking-Timer läuft
+über einen eigenständigen Dispatcher-Dienst; das Fenster steuert ihn weiterhin.
+Entscheidungen für Pause und Wiederaufnahme bei Trackingverlust liegen im
+gemeinsamen Cursor-Zustand. Ein separater Dienst steuert die Cursorbewegung
+einschließlich Halt-Taste und Filter-Reset; Anzeigen und Fehlertexte verbleiben
+teilweise im Fenster. Tracking-, Blick- und Cursor-Aktionstexte beziehen WPF und
+WinForms aus einem gemeinsamen Anzeigezustand; die frischeabhängige Bereitstellung
+des Blickpunkts für das Dashboard liegt ebenfalls außerhalb des Fensters. Teile der Dialoge,
+der Anwendungslebenszyklus und die Navigation liegen noch in der eingebetteten
+WinForms-Oberfläche.
 
 Der Entwurf verwendet unter anderem Hintergrund `#11141C`, Seitenleiste
 `#191E27`, Karten `#222832`, helle Schrift `#F3F4F7` und den goldgelben
@@ -282,10 +295,41 @@ dem Zielsystem geprüft sind.
     Auswahl-Hotkeys über ein separates Nachrichtenfenster anbinden.
   - [x] Game-Bridge-Aktualisierung, Hotkey-Verarbeitung und Overlay-Koordination
     aus dem WinForms-Control herauslösen; Diagnosezustand ist gemeinsam.
-  - [ ] Game-Bridge-Status direkt an WPF anbinden sowie den WinForms-Timer
-    und die Overlay-Fenster migrieren oder als native Anteile abgrenzen.
-  - [ ] Beam-Verbindung, Tracking-Polling, Cursorsteuerung und ihre
-    Sicherheitsprüfungen aus dem Hauptfenster in gemeinsame Dienste verlagern.
+  - [x] Game-Bridge-Status und Bedienzustand direkt an WPF anbinden; gemeinsame
+    Darstellung und Sicherheitszustände bleiben für den WinForms-Fallback erhalten.
+  - [x] Game-Bridge-Timer vom WinForms-Timer lösen; Aktualisierung, Start/Stopp
+    und Sicherheitsprüfungen in WPF und im WinForms-Fallback automatisiert prüfen.
+  - [x] Game-Bridge-Overlays über Schnittstellen vom Ablauf abgrenzen; die
+    bestehenden WinForms-/Windows-Fenster zunächst unverändert beibehalten.
+  - [ ] Klickdurchlässige Darstellung und Fokusverhalten der Overlays im echten
+    Spiel und bei verschiedenen DPI-Werten praktisch prüfen; eine spätere
+    WPF-Implementierung muss dieselben Eigenschaften erhalten.
+  - [x] Beam-Verbindungslebenszyklus und Bildschirmgrenzen aus dem Hauptfenster
+    in einen eigenständigen Dienst auslagern; bei Displaywechsel bleibt die
+    abgetrennte Verbindung bis zum Ende der Aufnahme erhalten.
+  - [x] Tracking-Samples unabhängig vom Hauptfenster einlesen und deren
+    Frische, Verlust und SDK-Fehler auswerten.
+  - [x] Tracking-Timer vom WinForms-Timer lösen und seinen Lebenszyklus für
+    WPF und den WinForms-Fallback automatisiert prüfen.
+  - [x] Sicherheitsentscheidungen bei Trackingverlust und Wiederaufnahme
+    einschließlich Klickfreigabe in den gemeinsamen Cursor-Zustand verlagern.
+  - [x] Cursorbewegung mit Halt-Taste, Filter-Reset und Fehlerweitergabe
+    aus dem Hauptfenster lösen und isoliert prüfen.
+  - [x] Tracking-, Blick- und Cursor-Aktionstexte gemeinsam verwalten; WPF
+    ist für diese Texte nicht mehr von den WinForms-Bedienelementen abhängig.
+  - [x] Blickpunkt-Anzeigezustand und Frischeprüfung für das Dashboard aus dem
+    Hauptfenster lösen und Grenzfälle isoliert prüfen.
+  - [x] Zeitgesteuerte Prüfung des Bildschirmlayouts in einen eigenen Dienst
+    auslagern; Reaktion auf Layoutwechsel (Trennen, Aufnahme stoppen, Pause)
+    bleibt vorerst im Hauptfenster.
+  - [x] Seitenauswahl in einen gemeinsamen Navigationszustand verlagern; der
+    WinForms-Tab folgt ihm und die Konfigurationssperre bleibt erhalten.
+    WPF liest die aktuelle Seite weiterhin über das Hauptfenster.
+  - [x] SDK-Verbindungsanzeige in einen gemeinsamen Zustand
+    (getrennt/verbunden/Fehler) verlagern; WPF und Sicherheitsabläufe nutzen
+    denselben Zustand. Die eigentliche Beam-Verbindung bleibt vorerst hier.
+  - [ ] Verbleibende Tracking-Anzeigen und
+    Sicherheitsprüfungen schrittweise aus dem Hauptfenster in gemeinsame Dienste verlagern.
   - [ ] Navigation, Einstellungen, Aufnahme und geordnetes Schließen direkt
     an gemeinsame Dienste anbinden; WPF ohne verstecktes WinForms-Hauptfenster
     und ohne `WindowsFormsHost` starten. Den WinForms-Fallback erhalten.
@@ -295,6 +339,10 @@ dem Zielsystem geprüft sind.
   - [ ] Gezielte automatisierte Tests und abschließende Praxistests mit
     Tracker, Spiel, Hotkeys, verschiedenen DPI-Werten und Schließen während
     aktiver Aufnahme durchführen.
+  - Reihenfolge: Game Bridge abschließen, Tracking-Dienste aus dem Hauptfenster
+    lösen, WPF-Lebenszyklus und Navigation umstellen, dann Dialoge und Overlays
+    bearbeiten. Pro Schritt nur betroffene Tests ausführen; den Fallback und
+    die Sicherheitsprüfungen durchgehend erhalten.
 - [ ] Die gesamte Benutzeroberfläche einschließlich Dialogen und
   Fehlermeldungen auf Englisch, Deutsch, Spanisch und Französisch anbieten;
   Sprachwahl speichern und in allen vier Sprachen prüfen.

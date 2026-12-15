@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using EyeTrackerMouse;
+using EyeTrackerMouse.Targeting;
 
 internal static class GameBridgeRuntimeTests
 {
@@ -12,7 +13,7 @@ internal static class GameBridgeRuntimeTests
     {
         using var controller = GameBridgeController.CreateWindows(() => new GameBridge(0));
         using var hotkeys = new GameSelectionHotkeyWindow(controller.Selection);
-        using var runtime = new GameBridgeRuntime(controller, hotkeys);
+        using var runtime = new GameBridgeRuntime(controller, hotkeys, new WindowsGameBridgeOverlayFactory());
         using var sender = new UdpClient();
         controller.Start();
         controller.SetDiagnosticsVisible(true);
@@ -54,6 +55,22 @@ internal static class GameBridgeRuntimeTests
         Check(PumpUntil(() => runtime.Status?.State.Snapshot?.Screen == "third" &&
                               controller.DiagnosticsSnapshot?.Screen == "third"),
             "Runtime stopped updating after the view was disposed");
+        int updates = 0;
+        runtime.Updated += (_, _) => updates++;
+        controller.Stop();
+        int stoppedUpdates = updates;
+        long quietUntil = Environment.TickCount64 + 150;
+        while (Environment.TickCount64 < quietUntil)
+        {
+            Application.DoEvents();
+            Thread.Sleep(10);
+        }
+        Check(updates == stoppedUpdates, "Runtime timer continued after the listener stopped");
+        controller.Start();
+        bridge = controller.ActiveBridge ?? throw new Exception("Runtime listener did not restart");
+        Send("restarted");
+        Check(PumpUntil(() => runtime.Status?.State.Snapshot?.Screen == "restarted"),
+            "Runtime timer did not resume after the listener restarted");
         controller.Selection.ToggleSelection(IntPtr.Zero);
         controller.Selection.ToggleClicks(IntPtr.Zero);
         runtime.Dispose();
@@ -78,9 +95,22 @@ internal static class GameBridgeRuntimeTests
         using var hotkeys = new GameSelectionHotkeyWindow(controller.Selection);
         bool foreground = true;
         IntPtr gameWindow = new(2);
-        using var runtime = new GameBridgeRuntime(controller, hotkeys, () => (foreground, gameWindow));
+        var overlays = new FakeOverlayFactory();
+        using var runtime = new GameBridgeRuntime(controller, hotkeys, overlays,
+            () => (foreground, gameWindow));
         using var sender = new UdpClient();
         void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+        bool PumpUntil(Func<bool> condition)
+        {
+            long deadline = Environment.TickCount64 + 3000;
+            while (Environment.TickCount64 < deadline)
+            {
+                Application.DoEvents();
+                if (condition()) return true;
+                Thread.Sleep(10);
+            }
+            return false;
+        }
 
         controller.Start();
         GameBridge bridge = controller.ActiveBridge ?? throw new Exception("Runtime listener did not start");
@@ -93,6 +123,9 @@ internal static class GameBridgeRuntimeTests
             Thread.Sleep(10);
         }
         Check(bridge.State.Snapshot != null, "Runtime safety test did not receive its snapshot");
+        controller.ToggleOverlay();
+        Check(overlays.Debug.Visible && overlays.Debug.LastSnapshot?.Screen == "test",
+            "Runtime did not display the snapshot through the overlay interface");
         controller.ToggleSelection();
         controller.ToggleClicks();
         Check(runtime.SelectionReady && shortcuts.RotationRegistered && shortcuts.ClicksRegistered,
@@ -110,20 +143,53 @@ internal static class GameBridgeRuntimeTests
             "Runtime re-enabled target clicks after recording");
         controller.ToggleClicks();
         foreground = false;
-        runtime.Refresh();
+        Check(PumpUntil(() => !runtime.SelectionReady && registered.Count == 0),
+            "Runtime timer did not react to focus loss");
+        Check(!overlays.Debug.Visible, "Runtime did not hide the overlay after focus loss");
         SendMessage(hotkeys.Handle, WindowsInput.HotkeyMessage, (IntPtr)GameSelectionHotkeys.RightClick, IntPtr.Zero);
         Check(!runtime.SelectionReady && registered.Count == 0 && mouseEvents.Count == 0,
             "Runtime did not release hotkeys and block clicks after focus loss");
         foreground = true;
         clockOffset = Stopwatch.Frequency;
-        runtime.Refresh();
+        int updates = 0;
+        runtime.Updated += (_, _) => updates++;
+        Check(PumpUntil(() => updates > 0), "Runtime timer did not refresh the stale snapshot");
         Check(!runtime.SelectionReady && registered.Count == 0,
             "Runtime registered hotkeys for a stale snapshot");
+        controller.Stop();
+        Check(overlays.Debug.Disposed, "Runtime did not dispose the overlay when the listener stopped");
         Console.WriteLine("PASS: game runtime enforces focus, freshness and recording safeguards");
     }
 
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+    private sealed class FakeOverlayFactory : IGameBridgeOverlayFactory
+    {
+        public FakeDebugOverlay Debug { get; } = new();
+        public IGameBridgeOverlay CreateDebugOverlay() => Debug;
+        public ISelectionOverlay CreateSelectionOverlay() => new FakeSelectionOverlay();
+    }
+
+    private sealed class FakeDebugOverlay : IGameBridgeOverlay
+    {
+        public bool Visible { get; private set; }
+        public bool Disposed { get; private set; }
+        public GameSnapshot? LastSnapshot { get; private set; }
+        public void Show() => Visible = true;
+        public void Hide() => Visible = false;
+        public void UpdateSnapshot(GameSnapshot snapshot, GameClick? click, SelectedCandidate? selection = null) =>
+            LastSnapshot = snapshot;
+        public void Dispose() => Disposed = true;
+    }
+
+    private sealed class FakeSelectionOverlay : ISelectionOverlay
+    {
+        public bool Visible { get; private set; }
+        public void Hide() => Visible = false;
+        public void UpdateSelection(SelectedCandidate selection, GameWindow window, AppSettings settings) => Visible = true;
+        public void Dispose() => Visible = false;
+    }
 
     private sealed class FakeEnvironment : IGameTargetEnvironment
     {

@@ -3,10 +3,12 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Using Include="System.IO" />
     <Compile Remove="WpfRecorderTests\**\*.cs" />
     <Compile Include="..\src\Settings\AppSettings.cs" Link="AppSettings.cs" />
     <Compile Include="..\src\Settings\SettingsStore.cs" Link="SettingsStore.cs" />
@@ -15,9 +17,15 @@
     <Compile Include="..\src\Input\TimedMouseClick.cs" Link="TimedMouseClick.cs" />
     <Compile Include="..\src\UI\SettingsForm.cs" Link="SettingsForm.cs" />
     <Compile Include="..\src\UI\ThemeManager.cs" Link="ThemeManager.cs" />
+    <Compile Include="..\src\UI\NavigationState.cs" Link="NavigationState.cs" />
     <Compile Include="..\src\Tracking\TrackingRecovery.cs" Link="TrackingRecovery.cs" />
     <Compile Include="..\src\Tracking\CursorControlState.cs" Link="CursorControlState.cs" />
     <Compile Include="..\src\Tracking\TrackingFreshness.cs" Link="TrackingFreshness.cs" />
+    <Compile Include="..\src\Tracking\TrackingConnection.cs" Link="TrackingConnection.cs" />
+    <Compile Include="..\src\Tracking\TrackingPoller.cs" Link="TrackingPoller.cs" />
+    <Compile Include="..\src\Tracking\DisplayLayoutMonitor.cs" Link="DisplayLayoutMonitor.cs" />
+    <Compile Include="..\src\Tracking\TrackingConnectionDisplayState.cs" Link="TrackingConnectionDisplayState.cs" />
+    <Compile Include="..\src\Tracking\TrackingUpdateTimer.cs" Link="TrackingUpdateTimer.cs" />
     <Compile Include="..\src\Input\KeyboardClick.cs" Link="KeyboardClick.cs" />
     <Compile Include="..\src\Calibration\CalibrationModel.cs" Link="CalibrationModel.cs" />
     <Compile Include="..\src\Calibration\CalibrationForm.cs" Link="CalibrationForm.cs" />
@@ -36,6 +44,8 @@
     <Compile Include="..\src\GameBridge\GameBridgeSelectionController.cs" Link="GameBridgeSelectionController.cs" />
     <Compile Include="..\src\GameBridge\GameBridgeController.cs" Link="GameBridgeController.cs" />
     <Compile Include="..\src\GameBridge\GameBridgeRuntime.cs" Link="GameBridgeRuntime.cs" />
+    <Compile Include="..\src\GameBridge\GameBridgeDisplayState.cs" Link="GameBridgeDisplayState.cs" />
+    <Compile Include="..\src\GameBridge\GameBridgeOverlays.cs" Link="GameBridgeOverlays.cs" />
     <Compile Include="..\src\GameBridge\GameSelectionHotkeys.cs" Link="GameSelectionHotkeys.cs" />
     <Compile Include="..\src\GameBridge\GameSelectionHotkeyWindow.cs" Link="GameSelectionHotkeyWindow.cs" />
     <Compile Include="..\src\GameBridge\GameTargetActions.cs" Link="GameTargetActions.cs" />

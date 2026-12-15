@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Windows.Threading;
 using EyeTrackerMouse.Targeting;
 
 namespace EyeTrackerMouse;
@@ -10,21 +11,24 @@ internal sealed class GameBridgeRuntime : IDisposable
     private readonly GameBridgeController controller;
     private readonly GameBridgeSelectionController selection;
     private readonly GameSelectionHotkeyWindow hotkeyWindow;
+    private readonly IGameBridgeOverlayFactory overlayFactory;
     private readonly Func<(bool Foreground, IntPtr Window)> gameForeground;
-    private readonly System.Windows.Forms.Timer timer = new() { Interval = 25 };
-    private GameBridgeOverlay? overlay;
-    private SelectionOverlay? selectionOverlay;
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(25) };
+    private IGameBridgeOverlay? overlay;
+    private ISelectionOverlay? selectionOverlay;
     private long nextDebugOverlayUpdate;
     private bool disposed;
 
     public GameBridgeRuntime(GameBridgeController controller, GameSelectionHotkeyWindow hotkeyWindow,
+        IGameBridgeOverlayFactory overlayFactory,
         Func<(bool Foreground, IntPtr Window)>? gameForeground = null)
     {
         this.controller = controller;
         selection = controller.Selection;
         this.hotkeyWindow = hotkeyWindow;
+        this.overlayFactory = overlayFactory;
         this.gameForeground = gameForeground ?? GetGameForeground;
-        timer.Tick += (_, _) => Refresh();
+        timer.Tick += OnTimerTick;
         controller.StateChanged += OnControllerStateChanged;
         hotkeyWindow.HotkeyPressed += OnHotkeyPressed;
         OnControllerStateChanged(this, EventArgs.Empty);
@@ -33,6 +37,8 @@ internal sealed class GameBridgeRuntime : IDisposable
     public event EventHandler? Updated;
     public GameBridgeStatus? Status { get; private set; }
     public bool SelectionReady { get; private set; }
+
+    private void OnTimerTick(object? sender, EventArgs e) => Refresh();
 
     private void OnControllerStateChanged(object? sender, EventArgs e)
     {
@@ -94,7 +100,7 @@ internal sealed class GameBridgeRuntime : IDisposable
         bool selectionReady = selection.RefreshSelection(current, now, foreground, gameWindow, hotkeyHandle);
         if (bridgeStatus.ShowOverlay)
         {
-            overlay ??= new GameBridgeOverlay();
+            overlay ??= overlayFactory.CreateDebugOverlay();
             if (now >= nextDebugOverlayUpdate || !overlay.Visible)
             {
                 overlay.UpdateSnapshot(current.Snapshot!, bridgeStatus.RecentClick);
@@ -108,7 +114,7 @@ internal sealed class GameBridgeRuntime : IDisposable
         {
             try
             {
-                selectionOverlay ??= new SelectionOverlay();
+                selectionOverlay ??= overlayFactory.CreateSelectionOverlay();
                 selectionOverlay.UpdateSelection(activeSelection, activeSnapshot.Window, controller.Settings);
             }
             catch (Exception ex) when (ex is Win32Exception or ExternalException or ArgumentException or InvalidOperationException)
@@ -152,10 +158,10 @@ internal sealed class GameBridgeRuntime : IDisposable
         controller.StateChanged -= OnControllerStateChanged;
         hotkeyWindow.HotkeyPressed -= OnHotkeyPressed;
         timer.Stop();
+        timer.Tick -= OnTimerTick;
         try { selection.StopSelection(hotkeyWindow.Handle); }
         finally
         {
-            timer.Dispose();
             overlay?.Dispose();
             selectionOverlay?.Dispose();
         }

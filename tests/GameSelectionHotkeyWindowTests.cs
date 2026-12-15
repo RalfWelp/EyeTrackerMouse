@@ -44,7 +44,7 @@ internal static class GameSelectionHotkeyWindowTests
             SendMessage(handle, WindowsInput.HotkeyMessage, (IntPtr)99, IntPtr.Zero);
             Check(received.SequenceEqual([(long)GameSelectionHotkeys.Previous, (long)GameSelectionHotkeys.RightClick]),
                 "Message-only window did not route the selection hotkey messages");
-            using (var runtime = new GameBridgeRuntime(controller, window))
+            using (var runtime = new GameBridgeRuntime(controller, window, new WindowsGameBridgeOverlayFactory()))
             using (var view = new GameBridgeView(controller, runtime, window))
             {
                 _ = view.Handle;
@@ -69,7 +69,7 @@ internal static class GameSelectionHotkeyWindowTests
             IntPtr handle = window.Handle;
             controller.ToggleSelection();
             controller.ToggleClicks();
-            using var runtime = new GameBridgeRuntime(controller, window);
+            using var runtime = new GameBridgeRuntime(controller, window, new WindowsGameBridgeOverlayFactory());
             using var view = new GameBridgeView(controller, runtime, window);
             Check(controller.Selection.RefreshSelection(state, 1, true, gameWindow, handle),
                 "Selection hotkeys did not register on the replacement window");

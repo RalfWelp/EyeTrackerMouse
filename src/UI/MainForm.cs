@@ -48,16 +48,23 @@ internal sealed class MainForm : Form
     private readonly FlowLayoutPanel calibratedControls = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
     private readonly FlowLayoutPanel manualControls = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
     private SettingsForm? embeddedSettings;
-    private readonly System.Windows.Forms.Timer timer = new() { Interval = 20 };
+    private readonly TrackingUpdateTimer timer = new();
     private readonly CursorController cursor = new();
     private readonly CursorControlState cursorControl;
+    private readonly CursorMovement cursorMovement;
+    private readonly TrackingDisplayState trackingDisplay = new();
+    private readonly TrackingConnectionDisplayState connectionDisplay = new();
+    private readonly NavigationState navigation = new(5);
     private readonly TrackingFreshness freshness = new(Constants.NullDataTimestamp);
+    private readonly TrackingGazeDisplayState gazeDisplay;
+    private readonly TrackingPoller<UserState> trackingPoller;
     private readonly KeyboardClick keyboardClick;
     private readonly SettingsTransaction settingsTransaction;
     private readonly Icon applicationIcon;
     private AppSettings settings = AppSettings.CreateDefault();
     private readonly string startupSettingsPath = SettingsStore.StartupPath;
-    private BeamTrackingClient? tracking;
+    private readonly TrackingConnection<BeamTrackingClient> trackingConnection = new(bounds => new BeamTrackingClient(bounds));
+    private BeamTrackingClient? tracking => trackingConnection.Current;
     private readonly RecordingController recordingController;
     private readonly GameBridgeController gameBridgeController;
     private readonly GameSelectionHotkeyWindow gameBridgeHotkeyWindow;
@@ -65,23 +72,22 @@ internal sealed class MainForm : Form
     private GameBridge? recordingGameBridge => recordingController.GameSource as GameBridge;
     private readonly GameBridgeView gameBridgeView;
     private GazeRecorder? recorder => recordingController.Active;
-    private Rectangle trackingBounds;
+    private Rectangle trackingBounds => trackingConnection.Bounds;
     private CalibrationForm? calibrationForm;
     private GazeCalibrationOverlayForm? overlayForm;
     private CalibrationModel? calibration;
     private CalibrationModel? calibrationDraft;
     private bool calibrationDraftChanged;
-    private long nextDisplayCheck;
+    private readonly DisplayLayoutMonitor displayMonitor =
+        new(() => Environment.TickCount64, () => SystemInformation.VirtualScreen);
     private bool hotkeyRegistered;
     private bool settingsOpen;
-    private bool trackingFaulted;
     private bool startingRecording => recordingController.Starting;
     private bool stoppingRecording => recordingController.Stopping;
     private bool closingAfterRecordingStop;
     private Task? activeStartTask;
     private Task? activeStopTask;
     private int hotkeyId = 1;
-    private StatusGazeSample? statusGaze;
 
     public MainForm()
     {
@@ -90,11 +96,23 @@ internal sealed class MainForm : Form
         using (var icon = new Icon(stream))
             applicationIcon = (Icon)icon.Clone();
         Icon = applicationIcon;
+        trackingDisplay.Changed += (_, _) =>
+        {
+            status.Text = trackingDisplay.TrackingStatus;
+            gazeStatus.Text = trackingDisplay.GazeStatus;
+            toggle.Text = trackingDisplay.ToggleText;
+        };
         keyboardClick = new KeyboardClick(CanClick, OnKeyboardClickError);
         cursorControl = new CursorControlState(cursor.Reset, ReleaseClick, () => Environment.TickCount64);
+        cursorMovement = new CursorMovement(() => cursorControl.Enabled,
+            () => WindowsInput.IsMoveKeyDown(settings.MoveKey), cursor.Reset, cursor.Move);
+        gazeDisplay = new TrackingGazeDisplayState(freshness, () => Environment.TickCount64,
+            () => SdkConnected, () => settings.TrackingTimeoutMs);
+        trackingPoller = new TrackingPoller<UserState>(freshness, () => Environment.TickCount64);
         gameBridgeController = GameBridgeController.CreateWindows(() => new GameBridge());
         gameBridgeHotkeyWindow = new GameSelectionHotkeyWindow(gameBridgeController.Selection);
-        gameBridgeRuntime = new GameBridgeRuntime(gameBridgeController, gameBridgeHotkeyWindow);
+        gameBridgeRuntime = new GameBridgeRuntime(gameBridgeController, gameBridgeHotkeyWindow,
+            new WindowsGameBridgeOverlayFactory());
         gameBridgeView = new GameBridgeView(gameBridgeController, gameBridgeRuntime, gameBridgeHotkeyWindow);
         recordingController = new RecordingController(recorderState, gameBridgeController.SetRecording);
         settingsTransaction = new SettingsTransaction(
@@ -137,9 +155,11 @@ internal sealed class MainForm : Form
         generalTab.Controls.Add(embeddedSettings);
         embeddedSettings.Show();
         Controls.Add(tabs);
-        tabs.SelectedIndexChanged += (_, _) =>
+        tabs.SelectedIndexChanged += (_, _) => navigation.Select(tabs.SelectedIndex);
+        navigation.Changed += (_, _) =>
         {
-            settingsOpen = tabs.SelectedTab != statusTab;
+            if (tabs.SelectedIndex != navigation.Index) tabs.SelectedIndex = navigation.Index;
+            settingsOpen = navigation.Index != 0;
             if (settingsOpen) Pause("Cursor control paused while configuring.");
             PageChanged?.Invoke(this, EventArgs.Empty);
         };
@@ -195,7 +215,7 @@ internal sealed class MainForm : Form
             hotkeyRegistered = WindowsInput.RegisterPauseHotkey(Handle, hotkeyId, settings);
             if (!hotkeyRegistered)
             {
-                status.Text = $"Cannot register {settings.Shortcut}. Cursor control is disabled; choose another shortcut in Configuration.";
+                trackingDisplay.TrackingStatus = $"Cannot register {settings.Shortcut}. Cursor control is disabled; choose another shortcut in Configuration.";
                 toggle.Enabled = false;
             }
             else Connect();
@@ -204,7 +224,8 @@ internal sealed class MainForm : Form
         UpdateSettingsUi();
         foreach (Control control in new Control[] { instructions, status, gazeStatus, optionsStatus, toggle, reconnect })
         {
-            control.TextChanged += (_, _) => StatusChanged?.Invoke(this, EventArgs.Empty);
+            if (control != status && control != gazeStatus && control != toggle)
+                control.TextChanged += (_, _) => StatusChanged?.Invoke(this, EventArgs.Empty);
             control.EnabledChanged += (_, _) => StatusChanged?.Invoke(this, EventArgs.Empty);
         }
         continuous.CheckedChanged += (_, _) => StatusChanged?.Invoke(this, EventArgs.Empty);
@@ -219,14 +240,18 @@ internal sealed class MainForm : Form
         {
             if (disposing)
             {
-                try { gameBridgeRuntime?.Dispose(); }
+                try { timer?.Dispose(); }
                 finally
                 {
-                    try { gameBridgeHotkeyWindow?.Dispose(); }
+                    try { gameBridgeRuntime?.Dispose(); }
                     finally
                     {
-                        try { gameBridgeController?.Dispose(); }
-                        finally { applicationIcon?.Dispose(); }
+                        try { gameBridgeHotkeyWindow?.Dispose(); }
+                        finally
+                        {
+                            try { gameBridgeController?.Dispose(); }
+                            finally { applicationIcon?.Dispose(); }
+                        }
                     }
                 }
             }
@@ -240,6 +265,8 @@ internal sealed class MainForm : Form
     internal event EventHandler? SettingsChanged;
     internal GameBridgeView BridgeView => gameBridgeView;
     internal GameBridgeController BridgeController => gameBridgeController;
+    internal GameBridgeRuntime BridgeRuntime => gameBridgeRuntime;
+    internal GameSelectionHotkeyWindow BridgeHotkeyWindow => gameBridgeHotkeyWindow;
     internal AppSettings CurrentSettings => settings;
     internal string? ApplySettingsFromUi(AppSettings candidate)
     {
@@ -247,20 +274,19 @@ internal sealed class MainForm : Form
         if (error == null) embeddedSettings?.SetValues(candidate);
         return error;
     }
-    internal int SelectedPageIndex => tabs.SelectedIndex;
-    internal void SelectPage(int index) => tabs.SelectedIndex = index;
+    internal NavigationState Navigation => navigation;
+    internal int SelectedPageIndex => navigation.Index;
+    internal void SelectPage(int index) => navigation.Select(index);
     internal string StatusInstructions => instructions.Text;
-    internal string TrackingStatus => status.Text;
-    internal string GazeStatus => gazeStatus.Text;
+    internal TrackingDisplayState TrackingDisplay => trackingDisplay;
+    internal TrackingConnectionDisplayState ConnectionDisplay => connectionDisplay;
     internal string ActiveSettings => optionsStatus.Text;
-    internal bool SdkConnected => tracking != null && !trackingFaulted;
-    internal bool SdkFaulted => trackingFaulted;
+    internal bool SdkConnected => tracking != null && connectionDisplay.Connected;
+    internal bool SdkFaulted => connectionDisplay.Faulted;
     internal bool CursorEnabled => cursorControl.Enabled;
     internal bool WaitingForResume => cursorControl.WaitingForResume;
     internal bool CalibrationAvailable => calibration != null;
-    internal StatusGazeSample? CurrentGaze =>
-        SdkConnected && freshness.IsFresh(Environment.TickCount64, settings.TrackingTimeoutMs) ? statusGaze : null;
-    internal string ToggleText => toggle.Text;
+    internal TrackingGazeDisplayState GazeDisplay => gazeDisplay;
     internal bool ToggleAvailable => toggle.Enabled;
     internal bool ReconnectAvailable => reconnect.Enabled;
     internal bool HoldMode => hold.Checked;
@@ -338,8 +364,6 @@ internal sealed class MainForm : Form
     internal void StartCalibrationFromUi() => OpenCalibration();
     internal void TestCorrectionFromUi() => OpenCalibrationOverlay();
 
-    internal sealed record StatusGazeSample(PointF Raw, PointF Corrected, TrackingConfidence Confidence, Rectangle Bounds);
-
     private void UpdateSettingsUi()
     {
         ThemeManager.Apply(this, settings.Theme);
@@ -363,7 +387,7 @@ internal sealed class MainForm : Form
         hold.Text = $"Move only while {settings.MoveKey} is held";
         hold.Checked = settings.DefaultMode == MovementMode.HoldF9;
         cursor.ApplySettings(settings);
-        toggle.Text = $"Enable cursor control ({settings.Shortcut})";
+        trackingDisplay.ToggleText = $"Enable cursor control ({settings.Shortcut})";
         SettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -671,7 +695,7 @@ internal sealed class MainForm : Form
         if (!result.Applied) return result.Error;
         settings = candidate;
         UpdateSettingsUi();
-        toggle.Enabled = !trackingFaulted;
+        toggle.Enabled = !connectionDisplay.Faulted;
         Pause("Settings applied. Cursor control is paused.");
         return null;
     }
@@ -681,21 +705,22 @@ internal sealed class MainForm : Form
         if (recorder != null || startingRecording || stoppingRecording) return;
         gameBridgeController.Selection.ClearGaze();
         Pause("Connecting to Beam...");
-        tracking?.Dispose();
-        tracking = null;
+        trackingConnection.Disconnect();
+        connectionDisplay.SetDisconnected();
         freshness.Reset();
-        statusGaze = null;
-        gazeStatus.Text = "";
+        gazeDisplay.Clear();
+        trackingDisplay.GazeStatus = "";
         try
         {
-            trackingBounds = SystemInformation.VirtualScreen;
-            tracking = new BeamTrackingClient(trackingBounds);
-            status.Text = "Connected to the SDK. Start Beam and its tracking; cursor control is paused.";
+            trackingConnection.Connect(SystemInformation.VirtualScreen);
+            connectionDisplay.SetConnected();
+            trackingDisplay.TrackingStatus = "Connected to the SDK. Start Beam and its tracking; cursor control is paused.";
         }
         catch (Exception ex) when (ex is InvalidOperationException or DllNotFoundException or
                                    BadImageFormatException or EntryPointNotFoundException)
         {
-            status.Text = $"Cannot connect to Beam: {ex.Message}";
+            connectionDisplay.SetFaulted();
+            trackingDisplay.TrackingStatus = $"Cannot connect to Beam: {ex.Message}";
         }
         UpdateRecorderStatus();
     }
@@ -718,11 +743,11 @@ internal sealed class MainForm : Form
         if (result == CursorEnableResult.Blocked) return;
         if (result == CursorEnableResult.NoFreshGaze)
         {
-            status.Text = "Cannot enable: wait for fresh, valid Beam gaze data.";
+            trackingDisplay.TrackingStatus = "Cannot enable: wait for fresh, valid Beam gaze data.";
             return;
         }
-        toggle.Text = $"Pause cursor control ({settings.Shortcut})";
-        status.Text = hold.Checked ? $"Enabled. Hold {settings.MoveKey} to move the cursor." : $"Enabled. Press {settings.Shortcut} to pause.";
+        trackingDisplay.ToggleText = $"Pause cursor control ({settings.Shortcut})";
+        trackingDisplay.TrackingStatus = hold.Checked ? $"Enabled. Hold {settings.MoveKey} to move the cursor." : $"Enabled. Press {settings.Shortcut} to pause.";
     }
 
     private async void Poll()
@@ -730,11 +755,10 @@ internal sealed class MainForm : Form
         if (tracking == null) return;
         try
         {
-            long now = Environment.TickCount64;
-            if (now >= nextDisplayCheck)
+            DisplayLayoutCheck displayCheck = displayMonitor.Check(trackingBounds);
+            if (displayCheck != DisplayLayoutCheck.NotDue)
             {
-                nextDisplayCheck = now + 1000;
-                if (trackingBounds != SystemInformation.VirtualScreen)
+                if (displayCheck == DisplayLayoutCheck.Changed)
                 {
                     gameBridgeController.Selection.ClearGaze();
                     calibration = null;
@@ -742,12 +766,13 @@ internal sealed class MainForm : Form
                     calibrationDraftChanged = false;
                     RefreshCorrectionPreview();
                     freshness.Invalidate();
-                    statusGaze = null;
-                    BeamTrackingClient oldTracking = tracking;
-                    tracking = null;
+                    gazeDisplay.Clear();
+                    BeamTrackingClient oldTracking = trackingConnection.Detach()
+                        ?? throw new InvalidOperationException("The tracking client is no longer connected.");
+                    connectionDisplay.SetDisconnected();
                     StatusChanged?.Invoke(this, EventArgs.Empty);
-                    await StopRecordingAsync();
-                    oldTracking.Dispose();
+                    try { await StopRecordingAsync(); }
+                    finally { oldTracking.Dispose(); }
                     Pause("Display layout changed. Reconnect to Beam and calibrate again.");
                     if (calibrationForm != null)
                     {
@@ -793,16 +818,9 @@ internal sealed class MainForm : Form
                     return;
                 }
             }
-            UserState state = tracking.GetLatestUserState();
-
-            if (tracking.CallbackFailure is Exception callbackFailure)
-                throw new InvalidOperationException($"Beam listener failed: {callbackFailure.Message}", callbackFailure);
-            
-            bool valid = state.TimestampInSeconds != Constants.NullDataTimestamp &&
-                state.UnifiedScreenGaze.Confidence != TrackingConfidence.LostTracking;
-            bool receiving = valid || tracking.ReceptionStatus == TrackingDataReceptionStatus.ReceivingTrackingData;
-            TrackingSampleResult sample = freshness.Inspect(state.TimestampInSeconds, valid, receiving,
-                Environment.TickCount64, settings.TrackingTimeoutMs);
+            TrackingPollResult<UserState> result = trackingPoller.Poll(tracking, settings.TrackingTimeoutMs);
+            UserState state = result.State;
+            TrackingSampleResult sample = result.Sample;
             if (sample.Status == TrackingSampleStatus.NotReceiving)
             {
                 LoseTracking("Not receiving tracking data. Start tracking in Beam.");
@@ -815,16 +833,15 @@ internal sealed class MainForm : Form
             }
             if (sample.Status == TrackingSampleStatus.New)
             {
-                if (cursorControl.WaitingForResume)
+                TrackingResumeResult resume = cursorControl.OnFreshGaze(settings.ResumeWindowMs);
+                if (resume.Action == TrackingResumeAction.Resumed)
                 {
-                    bool resume = cursorControl.Resume(Environment.TickCount64, settings.ResumeWindowMs);
-                    if (resume)
-                    {
-                        toggle.Text = $"Pause cursor control ({settings.Shortcut})";
-                        status.Text = "Tracking restored; cursor control resumed.";
-                    }
-                    else Pause($"Tracking interruption was too long; press {settings.Shortcut} to resume.");
+                    trackingDisplay.ToggleText = $"Pause cursor control ({settings.Shortcut})";
+                    trackingDisplay.TrackingStatus = "Tracking restored; cursor control resumed.";
                 }
+                else if (resume.Action == TrackingResumeAction.Expired)
+                    ShowPausedStatus($"Tracking interruption was too long; press {settings.Shortcut} to resume.",
+                        resume.ReleaseSucceeded);
                 BeamPoint point = state.UnifiedScreenGaze.PointOfRegard;
                 PointF raw = new(point.X, point.Y);
                 gameBridgeController.Selection.AddGaze(raw, state.UnifiedScreenGaze.Confidence switch
@@ -841,24 +858,12 @@ internal sealed class MainForm : Form
                 else if (settings.CorrectionMode == GazeCorrectionMode.Calibrated && calibration != null)
                     corrected = calibration.Correct(raw, settings.GazeOffsetStrengthX, settings.GazeOffsetStrengthY);
                 overlayForm?.UpdateGaze(raw, corrected);
-                var previousGaze = statusGaze;
-                statusGaze = new StatusGazeSample(raw, corrected, state.UnifiedScreenGaze.Confidence, trackingBounds);
+                bool gazeChanged = gazeDisplay.Set(new StatusGazeSample(raw, corrected, state.UnifiedScreenGaze.Confidence, trackingBounds));
                 string gazeDescription = $"SDK gaze: {raw.X:F0}, {raw.Y:F0}  |  Corrected: {corrected.X:F0}, {corrected.Y:F0}  |  Confidence: {state.UnifiedScreenGaze.Confidence}";
-                if (gazeStatus.Text != gazeDescription) gazeStatus.Text = gazeDescription;
-                else if (!sample.WasFresh || statusGaze != previousGaze) StatusChanged?.Invoke(this, EventArgs.Empty);
-                if (corrected != raw)
-                {
-                    point = new BeamPoint((int)Math.Round(corrected.X), (int)Math.Round(corrected.Y));
-                }
-                if (cursorControl.Enabled && (!hold.Checked || WindowsInput.IsMoveKeyDown(settings.MoveKey)))
-                {
-                    if (!cursor.Move(point, state.UnifiedScreenGaze.Confidence, out int error))
-                        Pause($"Windows could not move the cursor (error {error}).");
-                }
-                else
-                {
-                    cursor.Reset();
-                }
+                if (trackingDisplay.GazeStatus != gazeDescription) trackingDisplay.GazeStatus = gazeDescription;
+                else if (!sample.WasFresh || gazeChanged) StatusChanged?.Invoke(this, EventArgs.Empty);
+                if (!cursorMovement.Process(point, corrected, state.UnifiedScreenGaze.Confidence, hold.Checked, out int error))
+                    Pause($"Windows could not move the cursor (error {error}).");
             }
             else if (sample.Status == TrackingSampleStatus.Stale)
             {
@@ -869,9 +874,9 @@ internal sealed class MainForm : Form
         {
             gameBridgeController.Selection.ClearGaze();
             timer.Stop();
-            trackingFaulted = true;
+            connectionDisplay.SetFaulted();
             freshness.Invalidate();
-            statusGaze = null;
+            gazeDisplay.Clear();
             calibrationForm?.Abort($"Could not receive gaze data: {ex.Message}");
             overlayForm?.Abort($"Could not receive gaze data: {ex.Message}");
             Pause($"Beam error: {ex.Message} Close and reopen the prototype to retry.");
@@ -884,33 +889,46 @@ internal sealed class MainForm : Form
     {
         gameBridgeController.Selection.ClearGaze();
         freshness.Invalidate();
-        statusGaze = null;
+        gazeDisplay.Clear();
         calibrationForm?.ClearSamples();
         overlayForm?.ClearGaze(message);
-        gazeStatus.Text = "No valid gaze.";
-        if (cursorControl.Enabled && settings.AutoResume)
+        trackingDisplay.GazeStatus = "No valid gaze.";
+        TrackingLossResult result = cursorControl.OnTrackingLost(settings.AutoResume, settings.ResumeWindowMs);
+        if (result.RecoveryStarted)
+            trackingDisplay.ToggleText = "Cancel automatic resume";
+        switch (result.Action)
         {
-            if (!cursorControl.StartRecovery()) { Pause("Could not release the simulated mouse button."); return; }
-            toggle.Text = "Cancel automatic resume";
+            case TrackingLossAction.ReleaseFailed:
+                ShowPausedStatus("Could not release the simulated mouse button.", result.ReleaseSucceeded);
+                break;
+            case TrackingLossAction.Paused:
+                ShowPausedStatus($"{message} Cursor control paused; press {settings.Shortcut} after tracking returns.",
+                    result.ReleaseSucceeded);
+                break;
+            case TrackingLossAction.Expired:
+                ShowPausedStatus($"Tracking interruption was too long; press {settings.Shortcut} to resume.",
+                    result.ReleaseSucceeded);
+                break;
+            case TrackingLossAction.Waiting:
+                trackingDisplay.TrackingStatus = $"{message} Waiting briefly for tracking; press {settings.Shortcut} to cancel.";
+                break;
+            case TrackingLossAction.AlreadyPaused:
+                trackingDisplay.TrackingStatus = $"{message} Cursor control paused.";
+                break;
+            default:
+                throw new InvalidOperationException("Unknown tracking loss state.");
         }
-        else if (cursorControl.Enabled)
-        {
-            Pause($"{message} Cursor control paused; press {settings.Shortcut} after tracking returns.");
-            return;
-        }
-        if (cursorControl.WaitingForResume && cursorControl.RecoveryExpired(Environment.TickCount64, settings.ResumeWindowMs))
-            Pause($"Tracking interruption was too long; press {settings.Shortcut} to resume.");
-        else if (cursorControl.WaitingForResume)
-            status.Text = $"{message} Waiting briefly for tracking; press {settings.Shortcut} to cancel.";
-        else if (!cursorControl.Enabled)
-            status.Text = $"{message} Cursor control paused.";
     }
 
     private void Pause(string message)
     {
-        bool released = cursorControl.Pause();
-        toggle.Text = $"Enable cursor control ({settings.Shortcut})";
-        status.Text = released ? message : "Windows could not release the simulated mouse button. Use a physical mouse to release it.";
+        ShowPausedStatus(message, cursorControl.Pause());
+    }
+
+    private void ShowPausedStatus(string message, bool released)
+    {
+        trackingDisplay.ToggleText = $"Enable cursor control ({settings.Shortcut})";
+        trackingDisplay.TrackingStatus = released ? message : "Windows could not release the simulated mouse button. Use a physical mouse to release it.";
     }
 
     private static bool IsCalibrationDisplayAvailable(CalibrationModel model) =>
@@ -967,7 +985,7 @@ internal sealed class MainForm : Form
             calibrationDraftChanged = false;
             RefreshCorrectionPreview();
             cursor.Reset();
-            status.Text = settings.CorrectionMode == GazeCorrectionMode.Calibrated
+            trackingDisplay.TrackingStatus = settings.CorrectionMode == GazeCorrectionMode.Calibrated
                 ? $"Calibration applied. Fit RMS: {calibration.RootMeanSquareError:F1} px. Cursor control remains paused."
                 : "Calibration saved. Select Calibrate correction and Apply to activate it.";
             if (MessageBox.Show(CorrectionOwner,
@@ -994,7 +1012,7 @@ internal sealed class MainForm : Form
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        if (tracking == null || trackingFaulted)
+        if (tracking == null || connectionDisplay.Faulted)
         {
             MessageBox.Show(CorrectionOwner, "Connect to Beam before opening the overlay test.", "Gaze calibration overlay test",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -1043,7 +1061,7 @@ internal sealed class MainForm : Form
     private void OnKeyboardClickError(string message)
     {
         Pause(message);
-        if (ReleaseClick()) status.Text = message;
+        if (ReleaseClick()) trackingDisplay.TrackingStatus = message;
         if (IsHandleCreated && !IsDisposed && !Disposing)
             BeginInvoke(() => MessageBox.Show(this, message, "Input error", MessageBoxButtons.OK, MessageBoxIcon.Error));
         else
@@ -1062,7 +1080,7 @@ internal sealed class MainForm : Form
         timer.Dispose();
         keyboardClick.Dispose();
         if (hotkeyRegistered) WindowsInput.UnregisterPauseHotkey(Handle, hotkeyId);
-        tracking?.Dispose();
+        trackingConnection.Dispose();
         base.OnFormClosed(e);
     }
 
@@ -1229,9 +1247,9 @@ internal sealed class MainForm : Form
                 $", game snapshots: {active.GameSnapshotsWritten:N0}, game clicks: {active.GameClicksWritten:N0}" +
                 $"{error}.\n{active.CurrentPath}";
         }
-        recorderState.StartEnabled = tracking != null && !trackingFaulted && recorder == null && !startingRecording && !stoppingRecording;
+        recorderState.StartEnabled = tracking != null && !connectionDisplay.Faulted && recorder == null && !startingRecording && !stoppingRecording;
         recorderState.StopEnabled = recorder != null && !stoppingRecording;
-        reconnect.Enabled = !trackingFaulted && recorder == null && !startingRecording && !stoppingRecording;
+        reconnect.Enabled = !connectionDisplay.Faulted && recorder == null && !startingRecording && !stoppingRecording;
     }
 
     private async void MainFormClosing(object? sender, FormClosingEventArgs e)

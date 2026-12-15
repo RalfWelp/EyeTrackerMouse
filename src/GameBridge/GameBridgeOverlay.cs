@@ -2,7 +2,13 @@ using EyeTrackerMouse.Targeting;
 
 namespace EyeTrackerMouse;
 
-internal sealed class GameBridgeOverlay : Form
+internal sealed class WindowsGameBridgeOverlayFactory : IGameBridgeOverlayFactory
+{
+    public IGameBridgeOverlay CreateDebugOverlay() => new GameBridgeOverlay();
+    public ISelectionOverlay CreateSelectionOverlay() => new SelectionOverlay();
+}
+
+internal sealed class GameBridgeOverlay : Form, IGameBridgeOverlay
 {
     private static readonly Color TransparentColor = Color.Magenta;
     private GameSnapshot? snapshot;

@@ -4,7 +4,7 @@ using BeamPoint = Eyeware.BeamEyeTracker.Point;
 
 namespace EyeTrackerMouse;
 
-internal sealed class BeamTrackingClient : IDisposable, IGazeRecordingSource
+internal sealed class BeamTrackingClient : IDisposable, IGazeRecordingSource, ITrackingPollSource<UserState>
 {
     private readonly API api;
     private readonly BeamTrackingListener listener;
@@ -46,6 +46,17 @@ internal sealed class BeamTrackingClient : IDisposable, IGazeRecordingSource
     }
 
     public Exception? CallbackFailure => Volatile.Read(ref callbackFailure);
+
+    public TrackingObservation<UserState> ReadTrackingSample()
+    {
+        UserState state = GetLatestUserState();
+        if (CallbackFailure is Exception failure)
+            throw new InvalidOperationException($"Beam listener failed: {failure.Message}", failure);
+        bool valid = state.TimestampInSeconds != Constants.NullDataTimestamp &&
+            state.UnifiedScreenGaze.Confidence != TrackingConfidence.LostTracking;
+        bool receiving = valid || ReceptionStatus == TrackingDataReceptionStatus.ReceivingTrackingData;
+        return new(state, state.TimestampInSeconds, valid, receiving);
+    }
 
     public void Dispose()
     {

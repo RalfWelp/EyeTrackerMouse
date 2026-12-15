@@ -9,5 +9,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\EyeTrackerMouse.csproj" />
+    <Compile Include="..\..\src\Tracking\CursorMovement.cs" Link="CursorMovement.cs" />
+    <Compile Include="..\..\src\Tracking\TrackingFreshness.cs" Link="TrackingFreshness.cs" />
+    <Compile Include="..\..\src\Tracking\TrackingGazeDisplayState.cs" Link="TrackingGazeDisplayState.cs" />
   </ItemGroup>
 </Project>
