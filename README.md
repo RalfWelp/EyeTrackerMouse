@@ -37,12 +37,12 @@ dotnet run
 ```
 
 The application UI is WPF-only. It has status, gaze correction, gaze recorder,
-game bridge and grouped settings pages, including interactive WPF correction
-previews and calibration windows. WinForms remains enabled only for Windows
-integration APIs (including monitor geometry and keyboard key types), native
-Game Bridge overlays and message-only hotkey windows; no WinForms main window
-or UI fallback is shipped. These native windows preserve click-through
-rendering and global hotkey routing.
+game bridge, grouped settings and About pages, including interactive WPF
+correction previews and low-glare calibration windows. WinForms remains
+enabled only for Windows integration APIs (including monitor geometry and
+keyboard key types), native Game Bridge overlays and message-only hotkey
+windows; no WinForms main window or UI fallback is shipped. These native
+windows preserve click-through rendering and global hotkey routing.
 The Heimdall logo appears in the WPF navigation, and the application icon is
 embedded in the executable and used by the WPF main window.
 The WPF recorder uses shared recording logic and safeguards. A practical test
@@ -133,11 +133,12 @@ conditions, not measured gaze accuracy.
 On **Gaze Correction**, select **Calibrate correction** and, with Beam tracking
 active, select **Start calibration**. Cursor control is paused;
 use a physical mouse to click each of the 25 blue points while looking at it.
-Green points have already been recorded. Each click requires at least five fresh
-SDK samples from the preceding 100 ms; if fewer are available, the point stays
-blue and must be clicked again. Escape cancels without changing the existing
-calibration. The full-screen WPF window uses the selected monitor's physical
-bounds and converts between WPF device-independent units and screen pixels.
+Green points have already been recorded. Each click requires at least three
+fresh SDK samples from the preceding 250 ms, so 30 FPS cameras are supported;
+if fewer are available, the point stays blue and must be clicked again. Escape
+cancels without changing the existing calibration. The full-screen WPF window
+uses the selected monitor's physical bounds and converts between WPF
+device-independent units and screen pixels.
 
 The app fits separate quadratic two-dimensional regressions for the horizontal
 and vertical offsets between the mean raw SDK gaze coordinates and the actual

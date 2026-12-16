@@ -135,6 +135,8 @@
             <Border Style="{DynamicResource Card}">
                 <StackPanel>
                     <TextBlock Text="Gaze filtering" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock Text="Used for gaze-driven cursor movement: Kalman or exponential smoothing reduces jitter; adaptive noise follows tracking confidence; the velocity dead-zone suppresses small movements."
+                               Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,6,0,0"/>
                     <TextBlock Text="Noise values: 0.01–100.00." Foreground="#AEB6C3" Margin="0,6,0,0"/>
                     <WrapPanel Margin="0,12,0,0">
                         <CheckBox x:Name="UseKalman" Content="Kalman filter" Style="{DynamicResource DarkCheckBox}" Margin="0,0,20,8"

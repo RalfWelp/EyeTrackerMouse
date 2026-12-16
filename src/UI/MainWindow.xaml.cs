@@ -53,6 +53,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        System.Version? version = typeof(MainWindow).Assembly.GetName().Version;
+        AboutVersion.Text = version is null ? "Version unavailable" : $"Version {version.ToString(3)}";
         services = new ApplicationServices();
         navigation = services.Navigation;
         cursorInputGate = services.CursorInputGate;
@@ -392,6 +394,7 @@ public partial class MainWindow : Window
             GameNav.IsChecked = navigation.Index == 3;
             SettingsNav.IsChecked = navigation.Index == 4 && !visualSelected;
             VisualNav.IsChecked = navigation.Index == 4 && visualSelected;
+            AboutNav.IsChecked = navigation.Index == 5;
         }
         finally { updatingNavigation = false; }
         bool showStatus = backendReady && navigation.Index == 0 && !directSelected;
@@ -401,6 +404,7 @@ public partial class MainWindow : Window
         bool showGame = backendReady && navigation.Index == 3;
         bool showSettings = backendReady && navigation.Index == 4 && !visualSelected;
         bool showVisual = backendReady && navigation.Index == 4 && visualSelected;
+        bool showAbout = backendReady && navigation.Index == 5;
         StatusPage.Visibility = showStatus ? Visibility.Visible : Visibility.Collapsed;
         DirectPage.Visibility = showDirect ? Visibility.Visible : Visibility.Collapsed;
         CorrectionPage.Visibility = showCorrection ? Visibility.Visible : Visibility.Collapsed;
@@ -408,6 +412,7 @@ public partial class MainWindow : Window
         GamePage.Visibility = showGame ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = showSettings ? Visibility.Visible : Visibility.Collapsed;
         VisualPage.Visibility = showVisual ? Visibility.Visible : Visibility.Collapsed;
+        AboutPage.Visibility = showAbout ? Visibility.Visible : Visibility.Collapsed;
         if (showStatus || showDirect) UpdateStatus();
         if (showCorrection) UpdateCorrection();
         if (showRecorder) UpdateRecorder();
@@ -903,13 +908,9 @@ public partial class MainWindow : Window
             trackingSession.Display.TrackingStatus = services.Settings.CorrectionMode == GazeCorrectionMode.Calibrated
                 ? $"Calibration applied. Fit RMS: {dialog.Result.RootMeanSquareError:F1} px. Cursor control remains paused."
                 : "Calibration saved. Select Calibrate correction and Apply to activate it.";
-            string prompt =
-                $"Calibration saved.\nFit RMS error: {dialog.Result.RootMeanSquareError:F1} px (training points).\n" +
-                (services.Settings.CorrectionMode == GazeCorrectionMode.Manual
-                    ? "Manual correction remains active until you select Calibrate correction and Apply.\n" : "") +
-                "\nOpen the overlay test for the currently applied correction?";
-            if (System.Windows.MessageBox.Show(this, prompt, "Calibration", MessageBoxButton.YesNo,
-                    MessageBoxImage.Information) == MessageBoxResult.Yes)
+            var savedDialog = new CalibrationSavedWindow(this, dialog.Result.RootMeanSquareError,
+                services.Settings.CorrectionMode == GazeCorrectionMode.Manual);
+            if (savedDialog.ShowDialog() == true)
                 OpenCalibrationOverlay();
         }
         finally

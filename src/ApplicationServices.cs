@@ -16,7 +16,7 @@ internal sealed class ApplicationServices : IDisposable
 
     public ApplicationServices(PauseHotkeyHost? pauseHotkeyHost = null)
     {
-        Navigation = new NavigationState(5);
+        Navigation = new NavigationState(6);
         CursorInputGate = new CursorInputGate();
         PauseHotkeyHost = pauseHotkeyHost ?? new PauseHotkeyHost();
         TrackingSession = new TrackingSession(CursorInputGate);

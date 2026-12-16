@@ -1,0 +1,31 @@
+<Window x:Class="EyeTrackerMouse.CalibrationSavedWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Calibration" Width="540" SizeToContent="Height"
+        ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="#11141C" Foreground="#F3F4F7" FontFamily="Segoe UI">
+    <StackPanel Margin="24">
+        <TextBlock Text="Calibration saved" FontSize="24" FontWeight="SemiBold"/>
+        <Border Background="#222832" CornerRadius="8" Padding="16" Margin="0,16,0,0">
+            <StackPanel>
+                <TextBlock Text="Fit RMS error" Foreground="#AEB6C3"/>
+                <TextBlock x:Name="FitRmsError" Foreground="#F3CB70" FontSize="24"
+                           FontWeight="SemiBold" Margin="0,4,0,0"/>
+                <TextBlock Text="Measured on training points." Foreground="#AEB6C3"
+                           TextWrapping="Wrap" Margin="0,4,0,0"/>
+            </StackPanel>
+        </Border>
+        <TextBlock x:Name="ManualCorrectionNotice" Foreground="#AEB6C3"
+                   TextWrapping="Wrap" Margin="0,14,0,0"
+                   Text="Manual correction remains active until you select Calibrate correction and Apply."
+                   Visibility="Collapsed"/>
+        <TextBlock Text="Open the overlay test for the currently applied correction?"
+                   TextWrapping="Wrap" Margin="0,16,0,0"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+            <Button Content="Open overlay test" Style="{DynamicResource Action}"
+                    IsDefault="True" Click="OpenOverlayTest"/>
+            <Button Content="Not now" Style="{DynamicResource SecondaryAction}"
+                    IsCancel="True" Margin="0"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

@@ -117,6 +117,12 @@ internal static class Program
               (bool)GetProperty(gate, "IsBlocked") &&
               Control<Wpf.UserControl>(window, "SettingsPage").Visibility == Visibility.Visible,
             "Configuration navigation did not block cursor input");
+        Control<Wpf.RadioButton>(window, "AboutNav").IsChecked = true;
+        Check((int)GetProperty(navigation, "Index") == 5 &&
+              (bool)GetProperty(gate, "IsBlocked") &&
+              Control<Wpf.ScrollViewer>(window, "AboutPage").Visibility == Visibility.Visible &&
+              Control<Wpf.TextBlock>(window, "AboutVersion").Text.StartsWith("Version "),
+            "About navigation did not open the project information page");
         directNav.IsChecked = true;
         Check((int)GetProperty(navigation, "Index") == 0 &&
               !(bool)GetProperty(gate, "IsBlocked") &&
@@ -226,29 +232,56 @@ internal static class Program
 
     private static void TestCalibrationWindows(MainWindow owner)
     {
+        var dialogOwner = new Window { Width = 1, Height = 1, Opacity = 0, ShowInTaskbar = false };
+        dialogOwner.Resources["Action"] = owner.FindResource("Action");
+        dialogOwner.Resources["SecondaryAction"] = owner.FindResource("SecondaryAction");
+        dialogOwner.Show();
+        try
+        {
+            var savedDialog = (Window)Activator.CreateInstance(
+                typeof(MainWindow).Assembly.GetType("EyeTrackerMouse.CalibrationSavedWindow")!,
+                InstanceFlags, null, [dialogOwner, 65.3d, true], null)!;
+            Wpf.TextBlock fitRmsError = (Wpf.TextBlock)savedDialog.FindName("FitRmsError");
+            Wpf.TextBlock manualCorrectionNotice = (Wpf.TextBlock)savedDialog.FindName("ManualCorrectionNotice");
+            string expectedFitRmsError = $"{65.3d:F1} px";
+            Check(savedDialog.Owner == dialogOwner && fitRmsError.Text == expectedFitRmsError &&
+                  manualCorrectionNotice.Visibility == Visibility.Visible &&
+                  savedDialog.Resources.Contains("Action") && savedDialog.Resources.Contains("SecondaryAction"),
+                "Calibration result prompt uses the owner and themed WPF dialog styles");
+        }
+        finally
+        {
+            dialogOwner.Close();
+        }
+
         Screen screen = Screen.PrimaryScreen ?? throw new Exception("No display available for calibration window tests.");
         DrawingRectangle virtualBounds = System.Windows.Forms.SystemInformation.VirtualScreen;
         var calibration = (Window)Activator.CreateInstance(
             typeof(MainWindow).Assembly.GetType("EyeTrackerMouse.CalibrationWindow")!,
             InstanceFlags, null, [owner, screen, virtualBounds], null)!;
         Wpf.Canvas calibrationCanvas = (Wpf.Canvas)calibration.FindName("TargetCanvas");
+        var windowBackground = (SolidColorBrush)calibration.Background;
+        var canvasBackground = (SolidColorBrush)calibrationCanvas.Background;
+        Check(windowBackground.Color == System.Windows.Media.Color.FromRgb(27, 32, 40) &&
+              canvasBackground.Color == windowBackground.Color,
+            "Calibration canvas must use the low-glare dark background");
         LayoutCanvas(calibrationCanvas, 1000, 700);
         Type grid = typeof(MainWindow).Assembly.GetType("EyeTrackerMouse.CalibrationGrid")!;
         MethodInfo pointPosition = grid.GetMethod("PointPosition", BindingFlags.Static | BindingFlags.Public)!;
         DrawingPoint first = (DrawingPoint)pointPosition.Invoke(null, [new DrawingSize(1000, 700), 0])!;
         Invoke(calibration, "HandleCanvasClick", new Point(first.X, first.Y));
         Check(!((bool[])GetField(calibration, "completed"))[0] &&
-              ((string)GetField(calibration, "message")).Contains("Fewer than 5"),
+              ((string)GetField(calibration, "message")).Contains("Fewer than 3"),
             "WPF calibration rejects clicks without enough fresh samples");
 
         PointF gaze = new(screen.Bounds.Left + first.X, screen.Bounds.Top + first.Y);
         long now = Environment.TickCount64;
-        for (int i = 0; i < 5; i++)
-            Invoke(calibration, "AddSample", now - 4 + i, gaze);
+        for (int i = 0; i < 3; i++)
+            Invoke(calibration, "AddSample", now - 66 + i * 33, gaze);
         Invoke(calibration, "HandleCanvasClick", new Point(first.X, first.Y));
         Check(((bool[])GetField(calibration, "completed"))[0] &&
               ((string)GetField(calibration, "message")).StartsWith("Recorded."),
-            "WPF calibration records a point from five fresh gaze samples");
+            "WPF calibration records a point from three 30 FPS gaze samples");
         Invoke(calibration, "HandleCanvasClick", new Point(first.X, first.Y));
         Check(((string)GetField(calibration, "message")).Contains("already recorded"),
             "WPF calibration prevents recording the same point twice");
@@ -258,8 +291,8 @@ internal static class Program
                 [new DrawingSize(1000, 700), index])!;
             PointF sample = new(screen.Bounds.Left + position.X, screen.Bounds.Top + position.Y);
             long sampleTime = Environment.TickCount64;
-            for (int i = 0; i < 5; i++)
-                Invoke(calibration, "AddSample", sampleTime - 4 + i, sample);
+            for (int i = 0; i < 3; i++)
+                Invoke(calibration, "AddSample", sampleTime - 66 + i * 33, sample);
             Invoke(calibration, "HandleCanvasClick", new Point(position.X, position.Y));
         }
         object fitted = GetProperty(calibration, "Result");

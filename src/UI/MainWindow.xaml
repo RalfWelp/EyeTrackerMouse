@@ -359,50 +359,99 @@
     </Window.Resources>
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="225"/>
+            <ColumnDefinition Width="270"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
         <Border Background="#191E27">
-            <StackPanel x:Name="NavigationPanel" Margin="22,28,18,22" IsEnabled="False">
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,28">
-                    <Image x:Name="BrandLogo" Source="/EyeTrackerMouse;component/Assets/Heimdall.png"
-                           Width="42" Height="42" Margin="0,0,10,0"
-                           AutomationProperties.Name="Project Heimdall logo"/>
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="PROJECT" Foreground="#E8B94F" FontSize="13" FontWeight="Bold"/>
-                        <TextBlock Text="Heimdall" FontSize="25" FontWeight="SemiBold"/>
+            <Grid x:Name="NavigationPanel" Margin="22,28,18,22" IsEnabled="False">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,28">
+                        <Image x:Name="BrandLogo" Source="/EyeTrackerMouse;component/Assets/Heimdall.png"
+                               Width="56" Height="56" Margin="0,0,12,0"
+                               RenderOptions.BitmapScalingMode="HighQuality" UseLayoutRounding="True"
+                               AutomationProperties.Name="Project Heimdall logo"/>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="PROJECT" Foreground="#E8B94F" FontSize="13" FontWeight="Bold"/>
+                            <TextBlock Text="Heimdall" FontSize="25" FontWeight="SemiBold"/>
+                        </StackPanel>
                     </StackPanel>
+                    <TextBlock Text="CONTROL" FontSize="11" Foreground="#AEB6C3" Margin="12,0,0,8"/>
+                    <RadioButton x:Name="StatusNav" Tag="0" AutomationProperties.Name="Status" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
+                        <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="House" Style="{StaticResource NavIcon}"/><TextBlock Text="Status"/></StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="DirectCursorNav" Tag="direct" AutomationProperties.Name="Direct Cursor Control" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
+                        <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="MousePointer2" Style="{StaticResource NavIcon}"/><TextBlock Text="Direct Cursor Control"/></StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="CorrectionNav" Tag="1" AutomationProperties.Name="Gaze Correction" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
+                        <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Eye" Style="{StaticResource NavIcon}"/><TextBlock Text="Gaze Correction"/></StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="GameNav" Tag="3" AutomationProperties.Name="Game Bridge" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
+                        <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Gamepad2" Style="{StaticResource NavIcon}"/><TextBlock Text="Game Bridge"/></StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="VisualNav" Tag="visual" AutomationProperties.Name="Visual Settings" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
+                        <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Palette" Style="{StaticResource NavIcon}"/><TextBlock Text="Visual Settings"/></StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="SettingsNav" Tag="4" AutomationProperties.Name="General Settings" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
+                        <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Settings" Style="{StaticResource NavIcon}"/><TextBlock Text="General Settings"/></StackPanel>
+                    </RadioButton>
+                    <TextBlock Text="DEVELOPER" FontSize="11" Foreground="#AEB6C3" Margin="12,28,0,8"/>
+                    <RadioButton x:Name="RecorderNav" Tag="2" AutomationProperties.Name="Gaze Recorder" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
+                        <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="CircleDot" Style="{StaticResource NavIcon}"/><TextBlock Text="Gaze Recorder"/></StackPanel>
+                    </RadioButton>
                 </StackPanel>
-                <TextBlock Text="CONTROL" FontSize="11" Foreground="#AEB6C3" Margin="12,0,0,8"/>
-                <RadioButton x:Name="StatusNav" Tag="0" AutomationProperties.Name="Status" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
-                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="House" Style="{StaticResource NavIcon}"/><TextBlock Text="Status"/></StackPanel>
+                <RadioButton x:Name="AboutNav" Grid.Row="1" Tag="5" AutomationProperties.Name="About"
+                             GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate"
+                             Margin="0">
+                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Info" Style="{StaticResource NavIcon}"/><TextBlock Text="About"/></StackPanel>
                 </RadioButton>
-                <RadioButton x:Name="DirectCursorNav" Tag="direct" AutomationProperties.Name="Direct Cursor Control" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
-                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="MousePointer2" Style="{StaticResource NavIcon}"/><TextBlock Text="Direct Cursor Control"/></StackPanel>
-                </RadioButton>
-                <RadioButton x:Name="CorrectionNav" Tag="1" AutomationProperties.Name="Gaze Correction" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
-                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Eye" Style="{StaticResource NavIcon}"/><TextBlock Text="Gaze Correction"/></StackPanel>
-                </RadioButton>
-                <RadioButton x:Name="GameNav" Tag="3" AutomationProperties.Name="Game Bridge" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
-                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Gamepad2" Style="{StaticResource NavIcon}"/><TextBlock Text="Game Bridge"/></StackPanel>
-                </RadioButton>
-                <RadioButton x:Name="VisualNav" Tag="visual" AutomationProperties.Name="Visual Settings" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
-                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Palette" Style="{StaticResource NavIcon}"/><TextBlock Text="Visual Settings"/></StackPanel>
-                </RadioButton>
-                <RadioButton x:Name="SettingsNav" Tag="4" AutomationProperties.Name="General Settings" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
-                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Settings" Style="{StaticResource NavIcon}"/><TextBlock Text="General Settings"/></StackPanel>
-                </RadioButton>
-                <TextBlock Text="DEVELOPER" FontSize="11" Foreground="#AEB6C3" Margin="12,28,0,8"/>
-                <RadioButton x:Name="RecorderNav" Tag="2" AutomationProperties.Name="Gaze Recorder" GroupName="Navigation" Style="{StaticResource NavButton}" Checked="Navigate">
-                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="CircleDot" Style="{StaticResource NavIcon}"/><TextBlock Text="Gaze Recorder"/></StackPanel>
-                </RadioButton>
-            </StackPanel>
+            </Grid>
         </Border>
         <Grid Grid.Column="1" Margin="24">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
+            <ScrollViewer x:Name="AboutPage" Grid.Row="1" Visibility="Collapsed"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel MaxWidth="900" HorizontalAlignment="Stretch" Margin="12,10,12,24">
+                    <TextBlock Text="About" FontSize="30" FontWeight="SemiBold"/>
+                    <TextBlock Text="Project information and acknowledgements."
+                               Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,5,0,14"/>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel Orientation="Horizontal">
+                            <Image Source="/EyeTrackerMouse;component/Assets/Heimdall.png"
+                                   Width="72" Height="72" Margin="0,0,16,0"
+                                   RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Project Heimdall" FontSize="22" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="AboutVersion" Foreground="#AEB6C3" Margin="0,4,0,0"/>
+                                <TextBlock Text="Gaze-driven cursor control and game interaction prototype."
+                                           Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="License and notices" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock Text="Copyright © 2026 EyeTrackerMouse contributors."
+                                       Foreground="#AEB6C3" Margin="0,8,0,0"/>
+                            <TextBlock Text="Project code is licensed under the MIT License. Third-party components have their own terms; see THIRD_PARTY_NOTICES.txt."
+                                       Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Project source" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock Text="github.com/RalfWelp/EyeTrackerMouse"
+                                       Foreground="#F3CB70" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
             <ui:SettingsPanel x:Name="SettingsPage" Grid.Row="1" Visibility="Collapsed"/>
             <ui:VisualSettingsPanel x:Name="VisualPage" Grid.Row="1" Visibility="Collapsed"/>
             <ScrollViewer x:Name="DirectPage" Grid.Row="1" Visibility="Collapsed"
@@ -426,8 +475,8 @@
                                 <Button x:Name="ToggleButton" Style="{StaticResource Action}" HorizontalAlignment="Left"
                                         Margin="0,0,10,0" Click="ToggleCursor"/>
                                 <Button x:Name="ReconnectButton" Style="{StaticResource SecondaryAction}"
-                                        AutomationProperties.Name="Connect to Beam" Click="Reconnect">
-                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="RefreshCw" Style="{StaticResource NavIcon}"/><TextBlock Text="Connect to Beam"/></StackPanel>
+                                        AutomationProperties.Name="Reconnect to Beam" Click="Reconnect">
+                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="RefreshCw" Style="{StaticResource NavIcon}"/><TextBlock Text="Reconnect"/></StackPanel>
                                 </Button>
                             </WrapPanel>
                         </StackPanel>
@@ -435,7 +484,7 @@
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="How it works" FontSize="17" FontWeight="SemiBold"/>
-                            <TextBlock Text="Choose continuous movement or hold your configured movement key. The pause shortcut and optional click/drag key are configured in General Settings."
+                            <TextBlock Text="Beam connects automatically at startup; use Reconnect to refresh the SDK connection. The control button shows the current pause shortcut and updates after Apply. Set movement and click keys in General Settings."
                                        Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,8,0,0"/>
                         </StackPanel>
                     </Border>
@@ -553,16 +602,42 @@
                     <TextBlock Text="Gaze Correction" FontSize="30" FontWeight="SemiBold"/>
                     <TextBlock Text="Calibrate gaze or adjust the manual correction curves."
                                Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,5,0,14"/>
+                    <TextBlock Text="Correction applies only to Direct Cursor Control; Game Bridge selection uses raw gaze coordinates."
+                               Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,0,0,14"/>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Correction mode" FontSize="17" FontWeight="SemiBold"/>
-                            <RadioButton x:Name="CalibratedCorrection" Content="Calibrate correction" GroupName="CorrectionMode"
-                                         Style="{StaticResource DarkRadio}" Margin="0,12,0,3" Checked="CorrectionModeChanged"/>
-                            <RadioButton x:Name="ManualCorrection" Content="Manual curves" GroupName="CorrectionMode"
-                                         Style="{StaticResource DarkRadio}" Margin="0,3" Checked="CorrectionModeChanged"/>
-                            <RadioButton x:Name="CorrectionOff" Content="Correction off" GroupName="CorrectionMode"
-                                         Style="{StaticResource DarkRadio}" Margin="0,3" Checked="CorrectionModeChanged"/>
-                            <TextBlock Text="Mode and curve changes take effect after Apply. Calibration is saved immediately."
+                            <RadioButton x:Name="CalibratedCorrection" GroupName="CorrectionMode"
+                                         AutomationProperties.Name="Calibrated correction" HorizontalContentAlignment="Stretch"
+                                         Style="{StaticResource DarkRadio}" Margin="0,12,0,3" Checked="CorrectionModeChanged">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Calibrated correction"/>
+                                    <TextBlock Grid.Column="1" Text="Uses the 25-point calibration." Foreground="#AEB6C3"
+                                               TextWrapping="Wrap"/>
+                                </Grid>
+                            </RadioButton>
+                            <RadioButton x:Name="ManualCorrection" GroupName="CorrectionMode"
+                                         AutomationProperties.Name="Manual curves" HorizontalContentAlignment="Stretch"
+                                         Style="{StaticResource DarkRadio}" Margin="0,3" Checked="CorrectionModeChanged">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Manual curves"/>
+                                    <TextBlock Grid.Column="1" Text="Adjusts horizontal and vertical gain." Foreground="#AEB6C3"
+                                               TextWrapping="Wrap"/>
+                                </Grid>
+                            </RadioButton>
+                            <RadioButton x:Name="CorrectionOff" GroupName="CorrectionMode"
+                                         AutomationProperties.Name="Correction off" HorizontalContentAlignment="Stretch"
+                                         Style="{StaticResource DarkRadio}" Margin="0,3" Checked="CorrectionModeChanged">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Correction off"/>
+                                    <TextBlock Grid.Column="1" Text="Uses raw gaze coordinates." Foreground="#AEB6C3"
+                                               TextWrapping="Wrap"/>
+                                </Grid>
+                            </RadioButton>
+                            <TextBlock Text="Apply mode changes; calibration saves immediately."
                                        Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,12,0,0"/>
                         </StackPanel>
                     </Border>
@@ -701,6 +776,8 @@
                     <TextBlock Text="Game Bridge" FontSize="30" FontWeight="SemiBold"/>
                     <TextBlock Text="Receive game targets and control gaze selection."
                                Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,5,0,14"/>
+                    <TextBlock Text="A game-specific mod sends UI snapshots to this app over localhost. The bridge combines them with gaze to select targets; target clicks are optional."
+                               Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,0,0,4"/>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Game profile" FontSize="17" FontWeight="SemiBold"/>
@@ -724,16 +801,7 @@
                                 </StackPanel>
                             </Grid>
                             <TextBlock x:Name="GameProfileMessage" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,10,0,0"
-                                       Text="Slay the Spire 2 is the only supported game. Profile management is a preview."/>
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <TextBlock Text="Selection overlay profile" FontSize="17" FontWeight="SemiBold"/>
-                            <ComboBox x:Name="ActiveOverlayProfile" Style="{StaticResource DarkCombo}" Margin="0,12,0,0"
-                                      AutomationProperties.Name="Active overlay profile" SelectionChanged="ActiveOverlayProfileChanged"/>
-                            <TextBlock x:Name="ActiveOverlayMessage" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,10,0,0"
-                                       Text="Selection is saved immediately. Edit profiles in Visual Settings."/>
+                                       Text="The Slay the Spire 2 mod sends screens and UI targets over localhost UDP. It is the only supported game profile; profile management is a preview."/>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">
@@ -755,24 +823,39 @@
                             </WrapPanel>
                         </StackPanel>
                     </Border>
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <TextBlock Text="Gaze selection" FontSize="17" FontWeight="SemiBold"/>
-                            <TextBlock x:Name="BridgeSelection" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,10,0,0"/>
-                            <TextBlock Text="Target clicks are optional and are disabled during passive recording."
-                                       Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                            <WrapPanel Margin="0,16,0,0">
-                                <Button x:Name="BridgeSelectionButton" Style="{StaticResource SecondaryAction}" Click="ToggleBridgeSelection"
-                                        AutomationProperties.Name="{Binding Text, ElementName=BridgeSelectionLabel}">
-                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Crosshair" Style="{StaticResource NavIcon}"/><TextBlock x:Name="BridgeSelectionLabel"/></StackPanel>
-                                </Button>
-                                <Button x:Name="BridgeClickButton" Style="{StaticResource SecondaryAction}" Click="ToggleBridgeClicks"
-                                        AutomationProperties.Name="{Binding Text, ElementName=BridgeClickLabel}">
-                                    <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="MousePointer2" Style="{StaticResource NavIcon}"/><TextBlock x:Name="BridgeClickLabel"/></StackPanel>
-                                </Button>
-                            </WrapPanel>
-                        </StackPanel>
-                    </Border>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,10,5,0">
+                            <StackPanel>
+                                <TextBlock Text="Gaze selection" FontSize="17" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="BridgeSelection" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                                <TextBlock Text="Target clicks are optional and are disabled during passive recording."
+                                           Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                <WrapPanel Margin="0,16,0,0">
+                                    <Button x:Name="BridgeSelectionButton" Style="{StaticResource SecondaryAction}" Click="ToggleBridgeSelection"
+                                            AutomationProperties.Name="{Binding Text, ElementName=BridgeSelectionLabel}">
+                                        <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="Crosshair" Style="{StaticResource NavIcon}"/><TextBlock x:Name="BridgeSelectionLabel"/></StackPanel>
+                                    </Button>
+                                    <Button x:Name="BridgeClickButton" Style="{StaticResource SecondaryAction}" Click="ToggleBridgeClicks"
+                                            AutomationProperties.Name="{Binding Text, ElementName=BridgeClickLabel}">
+                                        <StackPanel Orientation="Horizontal"><icons:PackIconLucide Kind="MousePointer2" Style="{StaticResource NavIcon}"/><TextBlock x:Name="BridgeClickLabel"/></StackPanel>
+                                    </Button>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="1" Style="{StaticResource Card}" Margin="5,10,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Visual Overlay Profile" FontSize="17" FontWeight="SemiBold"/>
+                                <ComboBox x:Name="ActiveOverlayProfile" Style="{StaticResource DarkCombo}" Margin="0,12,0,0"
+                                          AutomationProperties.Name="Visual overlay profile" SelectionChanged="ActiveOverlayProfileChanged"/>
+                                <TextBlock x:Name="ActiveOverlayMessage" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,10,0,0"
+                                           Text="Selection is saved immediately. Edit profiles in Visual Settings."/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Element diagnostics" FontSize="17" FontWeight="SemiBold"/>

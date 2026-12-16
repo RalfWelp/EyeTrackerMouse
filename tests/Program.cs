@@ -859,17 +859,21 @@ try
     Check(ManualGazeCorrection.Correct(new PointF(10, 500), manualScreen, manualSettings) == new PointF(10, 500),
         "manual correction leaves other screens unchanged");
     var window = new CalibrationSampleWindow();
-    for (int i = 0; i < 4; i++) window.Add(1000 + i * 10, new PointF(i, i * 2));
-    Check(!window.TryAverage(1040, out _), "calibration requires five recent samples");
-    window.Add(1040, new PointF(4, 8));
-    Check(window.TryAverage(1040, out PointF average) && average == new PointF(2, 4),
-        "calibration averages five fresh samples");
-    Check(!window.TryAverage(1131, out _), "calibration rejects expired samples");
+    window.Add(1000, new PointF(0, 0));
+    window.Add(1033, new PointF(3, 6));
+    Check(!window.TryAverage(1033, out _), "calibration requires three recent samples");
+    window.Add(1066, new PointF(6, 12));
+    Check(window.TryAverage(1066, out PointF average) && average == new PointF(3, 6),
+        "calibration accepts three fresh samples at 30 FPS");
+    Check(!window.TryAverage(1317, out _), "calibration rejects expired samples");
     window.Clear();
-    for (int i = 0; i < 5; i++) window.Add(2000 + i, new PointF(10, 20));
-    Check(window.TryAverage(2100, out _), "sample exactly 100 ms old is accepted");
+    window.Add(2250, new PointF(10, 20));
+    window.Add(2450, new PointF(10, 20));
+    window.Add(2500, new PointF(10, 20));
+    Check(window.TryAverage(2500, out _), "sample exactly 250 ms old is accepted");
+    Check(!window.TryAverage(2501, out _), "samples older than 250 ms are discarded");
     window.Clear();
-    Check(!window.TryAverage(2100, out _), "clearing gaze samples prevents reuse");
+    Check(!window.TryAverage(2501, out _), "clearing gaze samples prevents reuse");
     Rectangle bounds = new(-300, 100, 1600, 900);
     Rectangle virtualBounds = new(-300, 0, 3200, 1200);
     var points = new List<CalibrationSample>();

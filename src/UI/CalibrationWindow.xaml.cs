@@ -3,7 +3,9 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
+using Color = System.Windows.Media.Color;
 using Key = System.Windows.Input.Key;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using MessageBox = System.Windows.MessageBox;
@@ -20,13 +22,15 @@ namespace EyeTrackerMouse;
 
 public partial class CalibrationWindow : Window
 {
+    private static readonly Brush PendingPointBrush = new SolidColorBrush(Color.FromRgb(243, 203, 112));
+    private static readonly Brush CompletedPointBrush = new SolidColorBrush(Color.FromRgb(97, 217, 140));
     private readonly CalibrationSampleWindow sampleWindow = new();
     private readonly List<CalibrationSample> samples = new();
     private readonly bool[] completed = new bool[CalibrationGrid.PointCount];
     private readonly Ellipse[] points = new Ellipse[CalibrationGrid.PointCount];
     private readonly Screen screen;
     private readonly DrawingRectangle virtualBounds;
-    private string message = "Look at each point and click it with the mouse. Esc cancels.";
+    private string message = "Look at each point and click it. Esc cancels.";
     private bool aborting;
 
     internal CalibrationModel? Result { get; private set; }
@@ -83,11 +87,12 @@ public partial class CalibrationWindow : Window
         if (index < 0) return;
         if (completed[index])
         {
-            message = "This point is already recorded. Choose a blue point.";
+            message = "This point is already recorded. Choose an unrecorded point.";
         }
         else if (!sampleWindow.TryAverage(Environment.TickCount64, out PointF gaze))
         {
-            message = "Fewer than 5 fresh gaze samples in 100 ms. Look at the point and click again.";
+            message = $"Fewer than {CalibrationSampleWindow.RequiredSamples} fresh gaze samples in " +
+                      $"{CalibrationSampleWindow.RecentWindowMilliseconds} ms. Look at the point and click again.";
         }
         else
         {
@@ -95,7 +100,7 @@ public partial class CalibrationWindow : Window
             samples.Add(new CalibrationSample(gaze, new PointF(click.X, click.Y)));
             completed[index] = true;
             sampleWindow.Clear();
-            message = "Recorded. Continue with another blue point.";
+            message = "Recorded. Continue with another unrecorded point.";
             if (samples.Count == completed.Length)
             {
                 if (!MatchesDisplay())
@@ -142,7 +147,7 @@ public partial class CalibrationWindow : Window
             Ellipse marker = points[i];
             marker.Width = markerSize.X;
             marker.Height = markerSize.Y;
-            marker.Fill = completed[i] ? Brushes.ForestGreen : Brushes.RoyalBlue;
+            marker.Fill = completed[i] ? CompletedPointBrush : PendingPointBrush;
             marker.Stroke = Brushes.White;
             marker.StrokeThickness = stroke;
             Canvas.SetLeft(marker, position.X - markerSize.X / 2);

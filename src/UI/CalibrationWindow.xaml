@@ -3,8 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Gaze calibration" Width="900" Height="600"
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True"
-        Background="White" Foreground="Black" FontFamily="Segoe UI" Focusable="True">
-    <Canvas x:Name="TargetCanvas" Background="White" Focusable="True"
+        Background="#1B2028" Foreground="#F3F4F7" FontFamily="Segoe UI" Focusable="True">
+    <Canvas x:Name="TargetCanvas" Background="#1B2028" Focusable="True"
             PreviewMouseLeftButtonDown="CanvasMouseLeftButtonDown">
         <TextBlock x:Name="TitleText" IsHitTestVisible="False" FontSize="14.67" FontWeight="Bold"/>
     </Canvas>

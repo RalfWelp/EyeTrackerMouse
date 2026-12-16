@@ -170,6 +170,9 @@ internal static class CalibrationStore
 
 internal sealed class CalibrationSampleWindow
 {
+    internal const int RequiredSamples = 3;
+    internal const long RecentWindowMilliseconds = 250;
+
     private readonly Queue<(long Time, PointF Point)> samples = new();
     public void Add(long time, PointF point)
     {
@@ -180,7 +183,7 @@ internal sealed class CalibrationSampleWindow
     public bool TryAverage(long time, out PointF point)
     {
         Trim(time);
-        if (samples.Count < 5)
+        if (samples.Count < RequiredSamples)
         {
             point = default;
             return false;
@@ -193,7 +196,8 @@ internal sealed class CalibrationSampleWindow
     public void Clear() => samples.Clear();
     private void Trim(long time)
     {
-        while (samples.Count > 0 && (time - samples.Peek().Time > 100 || time < samples.Peek().Time))
+        while (samples.Count > 0 &&
+               (time - samples.Peek().Time > RecentWindowMilliseconds || time < samples.Peek().Time))
             samples.Dequeue();
     }
 }
