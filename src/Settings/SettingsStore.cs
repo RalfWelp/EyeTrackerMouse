@@ -91,4 +91,13 @@ internal static class SettingsStore
             if (File.Exists(temporary)) File.Delete(temporary);
         }
     }
+
+    public static void SaveProfile(string path, AppSettings settings)
+    {
+        string fullPath = Path.GetFullPath(path);
+        if (string.Equals(fullPath, Path.GetFullPath(StartupPath), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(fullPath, Path.GetFullPath(CalibrationStore.StartupPath), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Use Apply to save startup data; choose another file for a profile.");
+        Save(path, settings);
+    }
 }

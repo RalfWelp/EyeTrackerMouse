@@ -5,7 +5,7 @@ internal static class Program
     internal const string ProductName = "Project Heimdall";
 
     [STAThread]
-    private static void Main(string[] args)
+    private static void Main()
     {
         ApplicationConfiguration.Initialize();
         SingleInstance instance;
@@ -15,27 +15,23 @@ internal static class Program
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or WaitHandleCannotBeOpenedException)
         {
-            MessageBox.Show($"Could not check whether another instance is running: {ex.Message}",
-                ProductName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            ShowStartupMessage($"Could not check whether another instance is running: {ex.Message}",
+                ProductName, true);
             return;
         }
         using (instance)
         {
             if (!instance.Acquired)
             {
-                MessageBox.Show($"{ProductName} is already running.", ProductName,
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ShowStartupMessage($"{ProductName} is already running.", ProductName, false);
                 return;
             }
-            if (!args.Contains("--winforms", StringComparer.OrdinalIgnoreCase))
-            {
-                var application = new System.Windows.Application();
-                application.Run(new MainWindow());
-            }
-            else
-            {
-                Application.Run(new MainForm());
-            }
+            var application = new System.Windows.Application();
+            application.Run(new MainWindow());
         }
     }
+
+    private static void ShowStartupMessage(string message, string title, bool isError) =>
+        System.Windows.MessageBox.Show(message, title, System.Windows.MessageBoxButton.OK,
+            isError ? System.Windows.MessageBoxImage.Error : System.Windows.MessageBoxImage.Information);
 }

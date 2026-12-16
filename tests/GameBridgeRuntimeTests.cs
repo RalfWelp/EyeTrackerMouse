@@ -44,13 +44,6 @@ internal static class GameBridgeRuntimeTests
         Check(PumpUntil(() => runtime.Status?.State.Snapshot?.Screen == "second" &&
                               controller.DiagnosticsSnapshot?.Screen == "second"),
             "Runtime timer did not publish the later diagnostics snapshot without a view");
-        using (var view = new GameBridgeView(controller, runtime, hotkeys))
-        {
-            controller.Selection.ToggleSelection(IntPtr.Zero);
-            controller.Selection.ToggleClicks(IntPtr.Zero);
-        }
-        Check(!controller.Selection.SelectionRequested && !controller.Selection.ClicksRequested,
-            "Disposing the view did not stop selection");
         Send("third");
         Check(PumpUntil(() => runtime.Status?.State.Snapshot?.Screen == "third" &&
                               controller.DiagnosticsSnapshot?.Screen == "third"),
@@ -77,7 +70,7 @@ internal static class GameBridgeRuntimeTests
         Check(!controller.Selection.SelectionRequested && !controller.Selection.ClicksRequested &&
               ReferenceEquals(controller.ActiveBridge, bridge),
             "Disposing the runtime did not stop selection while preserving the listener owner");
-        Console.WriteLine("PASS: game runtime updates diagnostics without a view and stops selection on disposal");
+        Console.WriteLine("PASS: game runtime updates diagnostics and stops selection on disposal");
         TestSelectionSafety();
     }
 

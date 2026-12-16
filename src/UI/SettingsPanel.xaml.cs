@@ -9,16 +9,16 @@ namespace EyeTrackerMouse;
 
 public partial class SettingsPanel : System.Windows.Controls.UserControl
 {
-    private MainForm? backend;
+    private ApplicationServices? services;
     private bool updatingValues;
     private AppSettings? importedOverlay;
     private OverlayProfileSet? importedOverlayBaseline;
 
     public SettingsPanel() => InitializeComponent();
 
-    internal void Initialize(MainForm form)
+    internal void Initialize(ApplicationServices services)
     {
-        backend = form;
+        this.services = services;
         var keys = Enum.GetValues<System.Windows.Forms.Keys>().Where(AppSettings.IsAllowedKey).ToArray();
         PauseKey.ItemsSource = keys;
         MoveKey.ItemsSource = keys;
@@ -42,7 +42,7 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
         foreach (var input in new[] { PauseKey, MoveKey, ClickKey, GameRotateLeftKey, GameRotateRightKey,
                      GameLeftClickKey, GameRightClickKey, DefaultMode, Theme })
             input.SelectionChanged += (_, _) => MarkEdited();
-        SetValues(form.CurrentSettings);
+        SetValues(services.Settings);
     }
 
     internal void SetValues(AppSettings values, bool imported = false)
@@ -80,7 +80,7 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
             DeadZoneThreshold.Text = Format(values.DeadZoneThreshold);
             DeadZoneFreeze.Text = Format(values.DeadZoneFreezeStrength);
             importedOverlay = imported ? values : null;
-            importedOverlayBaseline = imported ? backend?.CurrentSettings.GetOverlayProfiles() : null;
+            importedOverlayBaseline = imported ? services?.Settings.GetOverlayProfiles() : null;
             Theme.SelectedIndex = values.Theme == AppTheme.Dark ? 0 : 1;
             UpdateFilterControls();
         }
@@ -91,7 +91,7 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
 
     internal AppSettings GetValues()
     {
-        if (backend == null) throw new InvalidOperationException("Settings are not initialized.");
+        if (services == null) throw new InvalidOperationException("Settings are not initialized.");
         if (PauseKey.SelectedItem is not System.Windows.Forms.Keys pause ||
             MoveKey.SelectedItem is not System.Windows.Forms.Keys move ||
             ClickKey.SelectedItem is not System.Windows.Forms.Keys click ||
@@ -101,7 +101,7 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
             GameRightClickKey.SelectedItem is not System.Windows.Forms.Keys gameRightClick ||
             DefaultMode.SelectedIndex < 0 || Theme.SelectedIndex < 0)
             throw new InvalidDataException("Select all Direct Cursor Control and Game Bridge keys, movement mode, and theme.");
-        var result = backend.CurrentSettings with
+        var result = services.Settings with
         {
             Version = 1, PauseKey = pause,
             MoveKey = move,
@@ -131,7 +131,7 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
         };
         if (importedOverlay != null)
         {
-            if (!Equals(importedOverlayBaseline, backend.CurrentSettings.GetOverlayProfiles()))
+            if (!Equals(importedOverlayBaseline, services.Settings.GetOverlayProfiles()))
                 throw new InvalidDataException("Visual profiles changed since this configuration was loaded. Reload it before applying or exporting.");
             result = result with
             {
@@ -206,7 +206,7 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         try
         {
-            SettingsForm.SaveProfile(dialog.FileName, GetValues());
+            SettingsStore.SaveProfile(dialog.FileName, GetValues());
             ShowMessage("Profile saved. Current settings have not been changed.", false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
@@ -217,14 +217,14 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
 
     private void ApplySettings(object sender, RoutedEventArgs e)
     {
-        if (backend == null) throw new InvalidOperationException("Settings are not initialized.");
+        if (services == null) throw new InvalidOperationException("Settings are not initialized.");
         try
         {
-            string? error = backend.ApplySettingsFromUi(GetValues());
+            string? error = services.ApplySettings(GetValues());
             if (error != null) ShowError(error);
             else
             {
-                SetValues(backend.CurrentSettings);
+                SetValues(services.Settings);
                 ShowMessage("Settings applied. Cursor control remains paused.", false);
             }
         }

@@ -1,7 +1,6 @@
 <Window x:Class="EyeTrackerMouse.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:wfi="clr-namespace:System.Windows.Forms.Integration;assembly=WindowsFormsIntegration"
         xmlns:ui="clr-namespace:EyeTrackerMouse"
         xmlns:icons="http://metro.mahapps.com/winfx/xaml/iconpacks"
         Title="Project Heimdall" Width="1400" Height="900"
@@ -404,9 +403,6 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <TextBlock Text="WPF preview — migration in progress"
-                       Foreground="#F6D991" Margin="0,0,0,12" TextWrapping="Wrap"/>
-            <wfi:WindowsFormsHost x:Name="LegacyHost" Grid.Row="1"/>
             <ui:SettingsPanel x:Name="SettingsPage" Grid.Row="1" Visibility="Collapsed"/>
             <ui:VisualSettingsPanel x:Name="VisualPage" Grid.Row="1" Visibility="Collapsed"/>
             <ScrollViewer x:Name="DirectPage" Grid.Row="1" Visibility="Collapsed"

@@ -87,11 +87,16 @@ jeweils unter MIT; für tatsächlich verwendete Pakete, Runtime-Bestandteile
 und Zusatzprodukte gelten gegebenenfalls separate Bedingungen. Die
 Beam-SDK- und Spiel-Lizenzen bleiben unabhängig von der UI-Wahl bestehen.
 
-**Entscheidung:** WPF für die neue Oberfläche. Ein separater UI-Entwurf dient
-zur Abstimmung. Die WPF-Hülle mit sechs WPF-Seiten und eingebettetem
-WinForms-Backend startet standardmäßig; das bisherige Fenster bleibt über
-`dotnet run -- --winforms` erreichbar. Windows-Eingabe und Overlays müssen
-in der WPF-Hülle mit Tracker und Spiel geprüft werden.
+**Entscheidung:** WPF ist die einzige Anwendungsoberfläche. Das frühere
+WinForms-Hauptfenster und sein `--winforms`-Startpfad wurden in Bundle 4
+entfernt; die Anwendung startet ohne verstecktes Backend und ohne
+`WindowsFormsHost`. WinForms bleibt im Projekt nur als Abhängigkeit für
+Windows-spezifische APIs und native Game-Bridge-Overlays beziehungsweise
+message-only-Hotkey-Fenster erhalten. Diese Dienste bewahren
+Klickdurchlässigkeit, nicht aktivierende Darstellung und globale Hotkey-Routing.
+Kalibrierungs-, Datei- und Fehlerdialoge sind WPF; die native Fensterplatzierung
+berücksichtigt physische Monitorgrenzen und Per-Monitor-DPI. Der praktische
+Bundle-4-Test mit Tracker und Spiel wurde am 16.12.2026 bestanden.
 
 ##### Piktogramme
 
@@ -100,7 +105,7 @@ in der WPF-Hülle mit Tracker und Spiel geprüft werden.
 | [Lucide](https://lucide.dev/icons/) | Einheitliche Linien-Icons; Empfehlung für den Entwurf | [ISC](https://lucide.dev/license); einige von Feather abgeleitete Icons zusätzlich mit MIT-Hinweis. Copyright- und Lizenztexte bei Übernahme beilegen. |
 | [Material Symbols](https://fonts.google.com/icons) | Umfangreiche Symbolsammlung | [Apache 2.0](https://github.com/google/material-design-icons/blob/master/LICENSE); Hinweise und Bedingungen bei Übernahme prüfen und beilegen. |
 
-Im separaten WPF-Entwurf und der optionalen WPF-Hülle werden Lucide-Icons über
+In der Anwendung und im WPF-Entwurf werden Lucide-Icons über
 [MahApps.Metro.IconPacks.Lucide 6.2.1](https://www.nuget.org/packages/MahApps.Metro.IconPacks.Lucide/6.2.1)
 verwendet; das Paket ist MIT-lizenziert. Für die Lucide-Icons gelten die oben
 verlinkten Lizenzbedingungen. Die Lizenz- und Copyright-Hinweise stehen in
@@ -115,51 +120,33 @@ Die Abbildung zeigt den separaten WPF-Demonstrator, Stand 13.12.2026.
 Seine Navigation wechselt zwischen Beispielseiten; Werte, Schalter und
 Aktionen sind nicht mit der Anwendung, Beam oder dem Spiel verbunden. Der
 Screenshot liegt im Projekt, der Quelltext des Demonstrators derzeit nur im
-Sitzungsordner. Die spätere WPF-Hülle ist funktional mit der Anwendung
-verbunden. Status, Gaze Recorder, Game Bridge, General Settings und Visual Settings
-sind WPF-Seiten; auch Gaze Correction und seine interaktiven Kurvenvorschauen
-verwenden WPF. Backend und einige Dialoge verwenden weiterhin WinForms. Die
-vollständige WPF-Migration steht noch aus. Die Berechnung der manuellen
-Blickkorrektur, die Einstellungsübernahme mit Hotkey-/Speicher-Rollback,
-die Aufnahme-Session mit ihren Datenabonnements, deren Startprüfungen und der
-Aufnahme-Controller samt Bedienzustand und Start-/Stopp-Ablauf sowie die
-Frischeprüfung und Recovery-Zustandssteuerung für Trackingdaten sind aus der
-Oberfläche herausgelöst. Für die Game Bridge liegen Blickauswahl,
-Hotkey-Registrierung, Interaktionssperren und geprüfte Zielaktionen in einem
-gemeinsamen, vom WinForms-Control unabhängigen Auswahl-Controller. Ein
-weiterer Controller verwaltet den Game-Bridge-Listener, dessen Status und
-die Aufnahmesperre. Das Hauptfenster erzeugt und verwaltet diesen Controller;
-das Game-Bridge-Control erhält ihn von außen und kann abgelöst werden, ohne
-den Listener zu beenden. Dabei werden Auswahl und Zielklicks sicher gestoppt.
-Aufnahme und Tracking greifen auf die Controller statt auf das
-Game-Bridge-Control zu. Listener-, Overlay- und Aufnahmeänderungen werden
-vom Controller veröffentlicht, sodass das Control auch bei externen Aktionen
-seine Anzeige synchronisiert. Sichtbarkeit und gedrosselte Snapshots der
-Diagnoseliste verwaltet ebenfalls der Controller; beide Oberflächen abonnieren
-denselben Zustand. Die WPF-Seite startet und
-stoppt den Listener, schaltet das Test-Overlay sowie die Auswahl und
-Zielklicks direkt über den Controller; Listenerfehler erscheinen in einem
-WPF-Dialog. Auswahl-Hotkeys verwenden ein eigenständiges Windows-Nachrichtenfenster
-statt des Handles des WinForms-Controls; bei dessen Verlust werden Auswahl
-und simulierte Eingaben gestoppt.
-Das Fenster bindet weiterhin Aufnahme, Tracking und Game Bridge aneinander.
-Ein vom Control unabhängiger Game-Bridge-Ablauf koordiniert Timer, Hotkeys,
-Overlays und Diagnoseaktualisierung. WPF und WinForms beziehen Status und
-Bedienzustand aus einer gemeinsamen Darstellung des Controllers und Ablaufs;
-die WPF-Anzeige benötigt das Game-Bridge-WinForms-Control nicht mehr. Der Ablauf
-verwendet einen Dispatcher-Timer und bezieht die weiterhin WinForms-basierten
-Windows-Overlays über Schnittstellen. Der Beam-Verbindungslebenszyklus, die
-zugehörigen Bildschirmgrenzen sowie das Einlesen und die Frischebewertung der
-Tracking-Samples liegen außerhalb des Hauptfensters. Der Tracking-Timer läuft
-über einen eigenständigen Dispatcher-Dienst; das Fenster steuert ihn weiterhin.
-Entscheidungen für Pause und Wiederaufnahme bei Trackingverlust liegen im
-gemeinsamen Cursor-Zustand. Ein separater Dienst steuert die Cursorbewegung
-einschließlich Halt-Taste und Filter-Reset; Anzeigen und Fehlertexte verbleiben
-teilweise im Fenster. Tracking-, Blick- und Cursor-Aktionstexte beziehen WPF und
-WinForms aus einem gemeinsamen Anzeigezustand; die frischeabhängige Bereitstellung
-des Blickpunkts für das Dashboard liegt ebenfalls außerhalb des Fensters. Teile der Dialoge,
-der Anwendungslebenszyklus und die Navigation liegen noch in der eingebetteten
-WinForms-Oberfläche.
+Sitzungsordner. Die WPF-Anwendung ist hingegen funktional mit den
+Anwendungsdiensten verbunden. Status, Gaze Recorder, Game Bridge, General
+Settings, Visual Settings sowie Gaze Correction und interaktive Kurvenvorschauen
+sind WPF-Seiten; Kalibrierungs-, Datei- und Fehlerdialoge verwenden ebenfalls
+WPF.
+
+Die Game-Bridge-Hitbox- und Auswahl-Overlays bleiben geprüfte Win32-Dienste:
+die Debug-Ansicht ist klickdurchlässig und nicht aktivierend, die Auswahl nutzt
+ein per-pixel-alpha Layered Window; message-only-Fenster routen die Auswahl-
+Hotkeys unabhängig von UI-Handles. Regressionstests prüfen Fensterstile,
+Klickdurchlässigkeit, Hotkey-Registrierung und Freigabe. Die frühere
+WinForms-Fallback-Oberfläche wurde in Bundle 4 entfernt. WinForms-Referenzen
+bleiben nur für native Fenster und Windows-APIs wie Monitorinformationen,
+Tastaturbelegungen und `NativeWindow` erforderlich.
+
+Manuelle Blickkorrektur, Einstellungstransaktionen mit Hotkey-/Speicher-Rollback,
+Aufnahme-Session, Aufnahmestartprüfungen, Game-Bridge-Controller sowie
+Tracking-Frische und Recovery sind aus der Oberfläche herausgelöst.
+`ApplicationServices` bündelt den Bootstrap für Einstellungen, Kalibrierung,
+Hotkeys, Tracking, Recorder und Game Bridge. Das WPF-Hauptfenster besitzt die
+`TrackingSession`, bindet Recorder und Einstellungen an die Dienste und schließt
+nach dem Stoppen einer aktiven Aufnahme geordnet. Ein vom UI-Control
+unabhängiger Game-Bridge-Ablauf koordiniert Timer, Hotkeys, native Overlays und
+Diagnoseaktualisierung. WPF-Start und -Schließen, Kalibrierung,
+Overlay-Klickdurchlässigkeit und Hotkeys, verschiedene DPI-Werte sowie
+Schließen während einer Aufnahme wurden am 16.12.2026 praktisch getestet und
+bestanden.
 
 Der Entwurf verwendet unter anderem Hintergrund `#11141C`, Seitenleiste
 `#191E27`, Karten `#222832`, helle Schrift `#F3F4F7` und den goldgelben
@@ -247,9 +234,9 @@ dem Zielsystem geprüft sind.
 
 #### F. Oberfläche umsetzen
 
-- [x] Optionale WPF-Hülle mit Seitenleiste und eingebetteter Bestandsoberfläche
-  erstellen; Startzustand, Navigation und geordnetes Schließen automatisiert
-  prüfen. Tracker, Spiel, Overlays und Schließen während einer Aufnahme müssen
+- [x] WPF-Anwendung mit Seitenleiste und nativen WPF-Seiten aufbauen;
+  Startzustand, Navigation und geordnetes Schließen automatisiert prüfen.
+  Tracker, Spiel, Overlays und Schließen während einer Aufnahme müssen
   zusätzlich manuell geprüft werden.
 - [x] Statusseite mit Trackingstatus, Bewegungsmodus und Cursorsteuerung nativ
   in WPF darstellen und an die bestehenden Sicherheitsprüfungen anbinden.
@@ -287,7 +274,7 @@ dem Zielsystem geprüft sind.
   einen dunklen WPF-Dialog mit Farbfläche, RGB-Reglern und Hex-Eingabe;
   Abbrechen verwirft die Auswahl. Dateidialoge sowie die
   tatsächliche Übernahme mit Tracker und Hotkeys bleiben praktisch zu prüfen.
-- [ ] Bestehende Oberfläche vollständig nach WPF migrieren und die Titelleiste
+- [x] Bestehende Oberfläche vollständig nach WPF migrieren und die Titelleiste
   an das gewählte Schema anpassen; bestehende Windows-Funktionen und
   Sicherheitsmechanismen beibehalten.
   - [x] Aufnahme- und Game-Bridge-Kern, Sicherheitszustände und
@@ -301,9 +288,9 @@ dem Zielsystem geprüft sind.
     und Sicherheitsprüfungen in WPF und im WinForms-Fallback automatisiert prüfen.
   - [x] Game-Bridge-Overlays über Schnittstellen vom Ablauf abgrenzen; die
     bestehenden WinForms-/Windows-Fenster zunächst unverändert beibehalten.
-  - [ ] Klickdurchlässige Darstellung und Fokusverhalten der Overlays im echten
-    Spiel und bei verschiedenen DPI-Werten praktisch prüfen; eine spätere
-    WPF-Implementierung muss dieselben Eigenschaften erhalten.
+  - [x] Klickdurchlässige Darstellung und Fokusverhalten der nativen Overlays
+    im echten Spiel und bei verschiedenen DPI-Werten praktisch prüfen; am
+    16.12.2026 bestanden.
   - [x] Beam-Verbindungslebenszyklus und Bildschirmgrenzen aus dem Hauptfenster
     in einen eigenständigen Dienst auslagern; bei Displaywechsel bleibt die
     abgetrennte Verbindung bis zum Ende der Aufnahme erhalten.
@@ -323,26 +310,83 @@ dem Zielsystem geprüft sind.
     auslagern; Reaktion auf Layoutwechsel (Trennen, Aufnahme stoppen, Pause)
     bleibt vorerst im Hauptfenster.
   - [x] Seitenauswahl in einen gemeinsamen Navigationszustand verlagern; der
-    WinForms-Tab folgt ihm und die Konfigurationssperre bleibt erhalten.
-    WPF liest die aktuelle Seite weiterhin über das Hauptfenster.
+    WPF-Einstieg besitzt ihn, WinForms-Fallback und Tab folgen ihm; die
+    Konfigurationssperre bleibt erhalten.
   - [x] SDK-Verbindungsanzeige in einen gemeinsamen Zustand
     (getrennt/verbunden/Fehler) verlagern; WPF und Sicherheitsabläufe nutzen
     denselben Zustand. Die eigentliche Beam-Verbindung bleibt vorerst hier.
-  - [ ] Verbleibende Tracking-Anzeigen und
-    Sicherheitsprüfungen schrittweise aus dem Hauptfenster in gemeinsame Dienste verlagern.
-  - [ ] Navigation, Einstellungen, Aufnahme und geordnetes Schließen direkt
-    an gemeinsame Dienste anbinden; WPF ohne verstecktes WinForms-Hauptfenster
-    und ohne `WindowsFormsHost` starten. Den WinForms-Fallback erhalten.
-  - [ ] Verbleibende Kalibrierungsoberflächen, Dialoge und Overlays nach WPF
-    migrieren oder notwendige native Windows-Anteile ausdrücklich abgrenzen;
-    klickdurchlässige Overlays und Hotkeys dabei funktional erhalten.
-  - [ ] Gezielte automatisierte Tests und abschließende Praxistests mit
-    Tracker, Spiel, Hotkeys, verschiedenen DPI-Werten und Schließen während
-    aktiver Aufnahme durchführen.
-  - Reihenfolge: Game Bridge abschließen, Tracking-Dienste aus dem Hauptfenster
-    lösen, WPF-Lebenszyklus und Navigation umstellen, dann Dialoge und Overlays
-    bearbeiten. Pro Schritt nur betroffene Tests ausführen; den Fallback und
-    die Sicherheitsprüfungen durchgehend erhalten.
+  - [x] Cursor-Eingaben bei Konfigurationsseiten und modalen Dialogen durch
+    einen gemeinsamen Gate-Zustand sperren; verschachtelte Dialoge geben die
+    Sperre erst nach dem letzten Schließen frei.
+  - [x] Tracking-Verbindung, Polling, Frische, Cursor-Sicherheit und Bewegung
+    in einer UI-unabhängigen `TrackingSession` bündeln. Das WPF-Fenster besitzt
+    seine Session; Beam-bezogene UI-Reaktionen sind aus dem alten Hauptfenster
+    herausgelöst.
+  - Die erledigten Bundle-Notizen dokumentieren auch Zwischenschritte, in denen
+    der WinForms-Fallback noch vorhanden war; Bundle 4 hat ihn entfernt.
+  - Verbleibende Migration in größeren, unabhängig prüfbaren Bundles:
+    - [x] **Bundle 1 – Laufzeit und Tracking-Sicherheit:** `TrackingSession`
+      und gemeinsame Cursor-/Klick-/Hotkey-Sicherheitslogik aus `MainForm`
+      herauslösen; der WPF-Einstieg besitzt die Laufzeit, WinForms bleibt
+      alternativer UI-Adapter. Trackingstatus und Befehle ohne WinForms-
+      Steuerelemente verfügbar machen.
+      - [x] WPF erzeugt und besitzt `TrackingSession`; `MainForm` erhält sie
+        injiziert. Der eigenständige `--winforms`-Start behält eine eigene
+        Session.
+      - [x] Cursorsteuerung und Tastaturklick in `TrackingSession` bündeln;
+        beide UI-Einstiege verwenden denselben Sicherheitszustand.
+      - [x] Pause-Hotkey und Registrierungs-Rollback von `MainForm.Handle`
+        lösen und an den jeweiligen WPF-/WinForms-Einstieg anbinden. WPF
+        registriert am eigenen HWND; `--winforms` nutzt den Form-Handle.
+      - [x] Tracking-Status, Fehler und UI-Befehle als zustands-/ereignisbasierte
+        Schnittstelle anbieten; WPF liest den Session-Zustand und sendet
+        Befehle ohne Tracking-Aufrufe über `MainForm`.
+    - [x] **Bundle 2 – WPF als eigenständige Anwendung:** Navigation,
+      Einstellungen, Aufnahme, Game Bridge und geordnetes Schließen direkt an
+      gemeinsame Anwendungsdienste anbinden; WPF ohne verstecktes
+      WinForms-Hauptfenster und `WindowsFormsHost` starten. `--winforms` als
+      separaten Fallback erhalten.
+      - [x] Anwendungsdienste und UI-Zustände in einem gemeinsamen Bootstrap
+        erzeugen; Einstellungstransaktion und Recorder direkt anbinden.
+      - [x] WPF-Seiten von `MainForm` entkoppeln und den Standardstart ohne
+        `WindowsFormsHost` ausführen; Fallback separat halten.
+      - [x] Lebenszyklus, Fehlerbehandlung und geordnetes Schließen für beide
+        Einstiege vereinheitlichen.
+      - [x] Release-Build, Settings-Tests und eigenständige WPF-Integrationstests
+        ausführen; Tracker- und Spielhardware bleiben praktische Abnahmepunkte.
+    - [x] **Bundle 3 – Dialoge und native Fenster:** verbliebene
+      Kalibrierungsdialoge, Datei-/Fehlerdialoge und Overlays nach WPF
+      migrieren oder erforderliche Win32-Anteile begründen; Fokus,
+      Klickdurchlässigkeit, Hotkeys und DPI-Verhalten bewahren.
+      - [x] Kalibrierung und Kalibrierungs-Overlay-Test als modale,
+        monitorfüllende WPF-Fenster mit Tastaturfokus, Eingabesperre und
+        Per-Monitor-DPI-Koordinatentransformation anbinden; WPF-Datei- und
+        Fehlerdialoge sowie existierende Tests prüfen.
+      - [x] Game-Bridge-Overlays und message-only-Hotkeys als geprüfte
+        Win32-Dienste behalten; Regressionstests decken Klickdurchlässigkeit,
+        Layered-Rendering, Hotkey-Routing und Freigabe ab.
+    - [x] **Bundle 4 – Integration und Freigabe:** WinForms-UI und alten
+      Startpfad entfernen, Dokumentation bereinigen sowie automatisierte
+      Regressionstests und praktische Freigabe durchführen.
+      - [x] Alte UI-Abhängigkeiten und nicht mehr benötigte WinForms-Oberfläche
+        entfernen; Startdokumentation aktualisieren.
+      - [x] WPF-only-Integration und native Overlay-/Hotkey-Regressionen
+        automatisiert testen.
+      - [x] Praxistests mit Tracker und Spiel, Kalibrierung,
+        Klickdurchlässigkeit, Hotkeys, verschiedenen DPI-Werten und
+        Schließen während einer aktiven Aufnahme am 16.12.2026 bestanden.
+  - Reihenfolge: Bundle 1 → Bundle 2 → Bundle 3 → Bundle 4. Pro Bundle
+    einen vertikalen Funktionsabschnitt fertigstellen und dessen betroffene
+    WPF- und native-Service-Regressionstests gemeinsam ausführen;
+    Sicherheitsverhalten und native Windows-Integration erhalten.
+  - Arbeitsregel: Immer nur das nächste offene Bundle bearbeiten und darin
+    ohne Zwischenstopp bis zum Abschluss aller Unterpunkte weiterarbeiten.
+    Ein Bundle gilt erst als abgeschlossen, wenn Implementierung,
+    Dokumentation, betroffene Tests und Abschlussprüfung erfolgreich sind;
+    erst dann wird seine Checkbox gesetzt und das nächste Bundle begonnen.
+    Bei einem echten Blocker oder einer Sitzungsgrenze den Zwischenstand,
+    offene Punkte und den nächsten konkreten Schritt festhalten und beim
+    Fortsetzen zuerst dieses Bundle beenden.
 - [ ] Die gesamte Benutzeroberfläche einschließlich Dialogen und
   Fehlermeldungen auf Englisch, Deutsch, Spanisch und Französisch anbieten;
   Sprachwahl speichern und in allen vier Sprachen prüfen.

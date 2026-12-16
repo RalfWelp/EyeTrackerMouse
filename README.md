@@ -36,21 +36,20 @@ From this directory:
 dotnet run
 ```
 
-The WPF interface starts by default. To use the legacy WinForms window:
-
-```powershell
-dotnet run -- --winforms
-```
-
-The WPF shell has status, gaze correction, gaze recorder, game bridge and
-grouped settings pages. Its interactive gaze-correction previews are WPF controls;
-the existing backend and some dialogs still use WinForms.
+The application UI is WPF-only. It has status, gaze correction, gaze recorder,
+game bridge and grouped settings pages, including interactive WPF correction
+previews and calibration windows. WinForms remains enabled only for Windows
+integration APIs (including monitor geometry and keyboard key types), native
+Game Bridge overlays and message-only hotkey windows; no WinForms main window
+or UI fallback is shipped. These native windows preserve click-through
+rendering and global hotkey routing.
 The Heimdall logo appears in the WPF navigation, and the application icon is
-embedded in the executable and used for both WPF and WinForms windows.
-The WPF recorder uses the existing recording logic and safeguards. It has not
-yet been validated with a live tracker or game, and the planned language
-selection is not implemented. The original window remains available via `--winforms`.
-Existing settings and recordings are shared.
+embedded in the executable and used by the WPF main window.
+The WPF recorder uses shared recording logic and safeguards. A practical test
+with tracker and game, including calibration, overlays and hotkeys, different
+DPI settings, and closing during an active recording, passed on 2026-12-16.
+The planned language selection is not implemented. Existing settings and
+recordings are retained.
 
 For another SDK location:
 
@@ -68,12 +67,11 @@ dotnet run -p:BeamSdkDir="C:\path\to\beam_eye_tracker_sdk-2.3.0"
 4. Press the shortcut again to pause. Keyboard clicking is disabled by default;
    enable it in General Settings to click and drag with the selected key.
 
-The legacy window has five tabs: **Status** shows live gaze, tracking status and
-active settings; **Gaze Correction** edits correction; **Gaze Recorder** records
-raw gaze and head-pose samples; **Game Bridge** displays incoming game UI
-snapshots and clicks; **General Settings** contains the remaining
-options. In the WPF interface, **Direct Cursor Control** has its own page and
-keeps cursor movement available; configuration and recorder pages pause it.
+**Status** shows live gaze, tracking status and active settings; **Gaze
+Correction** edits correction; **Gaze Recorder** records raw gaze and head-pose
+samples; **Game Bridge** displays incoming game UI snapshots and clicks.
+**Direct Cursor Control** has its own page and keeps cursor movement available;
+configuration and recorder pages pause it.
 General Settings separates configurable **Direct Cursor Control** and
 **Game Bridge** key bindings from tracking recovery, filtering and appearance
 settings; edits apply only when **Apply** is selected. **Visual Settings**
@@ -98,26 +96,17 @@ desktop bounds (not individual monitors); points outside those bounds are not
 drawn. SDK confidence and the map are not accuracy measurements. Detailed
 active settings remain available in the expandable section.
 
-Status, General Settings, Visual Settings, Recorder, Gaze Correction and Game Bridge UI synchronization can be checked
-without starting tracking or an actual recording:
+The standalone WPF integration checks can be run without starting tracking or
+an actual recording. They also exercise calibration clicks, live overlay state
+and coordinate conversions at 150% scaling without showing a full-screen window:
 
 ```powershell
 dotnet run --project tests\WpfRecorderTests\WpfRecorderTests.csproj -c Release
 ```
 
-For a focused run, pass one or more areas after `--` instead of running all
-checks. Available areas are `Branding`, `Recorder`, `Layout`, `Status`,
-`DirectCursor`, `Correction`, `Game`, `Settings`, and `Visual`.
-
-```powershell
-dotnet run --project tests\WpfRecorderTests\WpfRecorderTests.csproj -c Release -- Recorder Game
-```
-
-For repeated runs without source changes, add `--no-build` before `--`.
-
 The separate desktop smoke test starts the Release app and checks the real
 window. It runs all areas by default; use `-Section` to select only the affected
-areas (the same names as above except `Layout`). Close any running instance first.
+areas (for example, `Recorder,Game`). Close any running instance first.
 
 ```powershell
 dotnet build -c Release
@@ -147,7 +136,8 @@ use a physical mouse to click each of the 25 blue points while looking at it.
 Green points have already been recorded. Each click requires at least five fresh
 SDK samples from the preceding 100 ms; if fewer are available, the point stays
 blue and must be clicked again. Escape cancels without changing the existing
-calibration.
+calibration. The full-screen WPF window uses the selected monitor's physical
+bounds and converts between WPF device-independent units and screen pixels.
 
 The app fits separate quadratic two-dimensional regressions for the horizontal
 and vertical offsets between the mean raw SDK gaze coordinates and the actual
@@ -343,7 +333,7 @@ Thresholds are initial values, not yet validated against labeled fixations.
 
 ## Game Bridge
 
-In the WPF preview, the game-profile dropdown currently contains only the
+In the WPF application, the game-profile dropdown currently contains only the
 built-in Slay the Spire 2 integration. **Add** and **Delete** are clickable
 previews; they do not create or remove profiles. Persistent game profiles and
 switching between integrations are not implemented yet.
@@ -486,9 +476,10 @@ once.
 
 ## Code structure
 
-- `src\UI` contains the main window, settings form, and themes.
+- `src\UI` contains the WPF main window, calibration windows, settings pages,
+  and themes.
 - `src\Tracking` connects to Beam and handles cursor filtering and recovery.
-- `src\Calibration` contains gaze correction and calibration views.
+- `src\Calibration` contains gaze correction and calibration models.
 - `src\Input` manages keyboard hooks, hotkeys, and mouse input.
 - `src\GameBridge` receives and displays game information and overlays.
 - `src\Recording` writes JSONL gaze and optional game recordings.

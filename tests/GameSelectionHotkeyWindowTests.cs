@@ -45,17 +45,13 @@ internal static class GameSelectionHotkeyWindowTests
             Check(received.SequenceEqual([(long)GameSelectionHotkeys.Previous, (long)GameSelectionHotkeys.RightClick]),
                 "Message-only window did not route the selection hotkey messages");
             using (var runtime = new GameBridgeRuntime(controller, window, new WindowsGameBridgeOverlayFactory()))
-            using (var view = new GameBridgeView(controller, runtime, window))
             {
-                _ = view.Handle;
                 Check(controller.Selection.RefreshSelection(state, 1, true, gameWindow, handle) &&
                       hotkeys.RotationRegistered && hotkeys.ClicksRegistered,
                     "Selection hotkeys could not register with the message-only window");
-                typeof(Control).GetMethod("DestroyHandle", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(view, null);
                 Check(window.Handle == handle && controller.Selection.SelectionRequested &&
                       hotkeys.RotationRegistered && hotkeys.ClicksRegistered,
-                    "Destroying the view handle disrupted the independent hotkey window");
+                    "Selection uses the independent message-only hotkey window");
                 window.Dispose();
                 Check(window.Handle == IntPtr.Zero && !hotkeys.RotationRegistered && !hotkeys.AnyClickRegistered &&
                       released.Count == 4 && released.All(item => item.Handle == handle),
@@ -70,7 +66,6 @@ internal static class GameSelectionHotkeyWindowTests
             controller.ToggleSelection();
             controller.ToggleClicks();
             using var runtime = new GameBridgeRuntime(controller, window, new WindowsGameBridgeOverlayFactory());
-            using var view = new GameBridgeView(controller, runtime, window);
             Check(controller.Selection.RefreshSelection(state, 1, true, gameWindow, handle),
                 "Selection hotkeys did not register on the replacement window");
             object timedClick = typeof(GameBridgeSelectionController).GetField("timedClick",
@@ -84,12 +79,8 @@ internal static class GameSelectionHotkeyWindowTests
                   released.Count == 4 && released.All(item => item.Handle == handle) &&
                   mouseEvents.Contains((false, false)),
                 "Unexpected hotkey window destruction did not stop selection and release input");
-            typeof(GameBridgeView).GetMethod("RefreshState", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(view, null);
-            Check(!view.SelectionAvailable && view.SelectionStatus.Contains("hotkey window closed"),
-                "The view did not report the lost hotkey window");
             controller.ToggleSelection();
-            Check(!controller.Selection.SelectionRequested && !view.SelectionAvailable,
+            Check(!controller.Selection.SelectionRequested && !controller.Selection.ClicksRequested,
                 "Selection restarted without a hotkey window");
         }
         Console.WriteLine("PASS: game hotkey window routes messages and safely releases input");

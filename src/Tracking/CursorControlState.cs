@@ -14,10 +14,10 @@ internal sealed class CursorControlState(Action resetFilter, Func<bool> releaseC
     public bool Enabled { get; private set; }
     public bool WaitingForResume => recovery.Waiting;
 
-    public CursorEnableResult TryEnable(bool hotkeyRegistered, bool settingsOpen, bool recordingGame,
+    public CursorEnableResult TryEnable(bool hotkeyRegistered, bool inputBlocked, bool recordingGame,
         bool recordingStarting, bool selectionRequested, bool freshGaze)
     {
-        if (Enabled || recovery.Waiting || !hotkeyRegistered || settingsOpen || recordingGame || recordingStarting || selectionRequested)
+        if (Enabled || recovery.Waiting || !hotkeyRegistered || inputBlocked || recordingGame || recordingStarting || selectionRequested)
             return CursorEnableResult.Blocked;
         if (!freshGaze) return CursorEnableResult.NoFreshGaze;
         Enable();

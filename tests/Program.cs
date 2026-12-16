@@ -15,12 +15,14 @@ Directory.CreateDirectory(directory);
 try
 {
     SettingsTransactionTests.Run();
+    PauseHotkeyHostTests.Run();
     TrackingConnectionTests.Run();
     TrackingPollerTests.Run();
     TrackingSafetyTransitionTests.Run();
     DisplayLayoutMonitorTests.Run();
     NavigationStateTests.Run();
     TrackingConnectionDisplayStateTests.Run();
+    CursorInputGateTests.Run();
     GameSelectionHotkeyTests.Run();
     GameBridgeControllerTests.Run();
     GameBridgeSelectionControllerTests.Run();
@@ -43,6 +45,13 @@ try
     };
     SettingsStore.Save(profile, original);
     Check(SettingsStore.Load(profile) == original, "profile round-trip");
+    Expect<InvalidDataException>(() => SettingsStore.SaveProfile(SettingsStore.StartupPath, original),
+        "profile export cannot overwrite startup settings");
+    Expect<InvalidDataException>(() => SettingsStore.SaveProfile(CalibrationStore.StartupPath, original),
+        "profile export cannot overwrite startup calibration");
+    string exportedProfile = Path.Combine(directory, "export.json");
+    SettingsStore.SaveProfile(exportedProfile, original);
+    Check(SettingsStore.Load(exportedProfile) == original, "profile export saves to a separate file");
     OverlayProfileSet presets = original.GetOverlayProfiles();
     Check(presets.ActiveName == "Current" && presets.Active == OverlayProfile.FromSettings("Current", original) &&
           presets.Profiles.Select(item => item.Name).SequenceEqual(new[] { "Current", "Gold", "Beam", "Teal" }),
@@ -1102,193 +1111,7 @@ try
             TrackingUpdateTimerTests.Run();
             GameSelectionHotkeyWindowTests.Run();
             GameBridgeRuntimeTests.Run();
-            using var form = new SettingsForm(AppSettings.CreateDefault(), _ => null);
-            Check(form.BackColor == Color.FromArgb(30, 30, 30), "settings starts dark");
-            Check(FindControl(form, "Theme") != null && FindControl(form, "Apply") != null &&
-                  FindControl(form, "Save As...") != null && FindControl(form, "Load...") != null,
-                "settings controls available");
-            var kalman = (CheckBox)FindControl(form, "Enable Kalman filter")!;
-            var adaptive = (CheckBox)FindControl(form, "Adjust Kalman noise to tracking confidence")!;
-            var deadZone = (CheckBox)FindControl(form, "Enable velocity dead-zone")!;
             var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-            NumericUpDown Field(string name) => (NumericUpDown)typeof(SettingsForm).GetField(name, flags)!.GetValue(form)!;
-            Check(!Field("kalmanProcessNoise").Enabled && Field("adaptiveProcessHigh").Enabled,
-                "adaptive settings select the active noise parameters");
-            adaptive.Checked = false;
-            Check(Field("kalmanProcessNoise").Enabled && !Field("adaptiveProcessHigh").Enabled,
-                "fixed Kalman noise enabled when adaptive is off");
-            kalman.Checked = false;
-            deadZone.Checked = false;
-            Check(Field("smoothing").Enabled && !adaptive.Enabled && !Field("deadZoneThreshold").Enabled,
-                "disabled filters expose only applicable controls");
-            Field("kalmanProcessNoise").Value = 0.22m;
-            Field("deadZoneThreshold").Value = 0.75m;
-            Field("overlayOpacity").Value = 65;
-            Field("overlayBorder").Value = 6;
-            Field("overlayRadius").Value = 20;
-            var values = (AppSettings)typeof(SettingsForm).GetMethod("GetValues", flags)!.Invoke(form, null)!;
-            Check(!values.UseKalman && !values.UseAdaptiveSmoothing && !values.UseVelocityDeadZone &&
-                  values.KalmanProcessNoise == 0.22m && values.DeadZoneThreshold == 0.75m,
-                "filter controls produce selected settings");
-            Check(values.SelectionOpacityPercent == 65 && values.SelectionBorderWidth == 6 &&
-                  values.SelectionCornerRadius == 20,
-                "overlay settings controls produce selected appearance");
-            var applyButton = (Button)FindControl(form, "Apply")!;
-            form.Show();
-            Application.DoEvents();
-            var scrollLayout = form.Controls.OfType<FlowLayoutPanel>().Single(panel => panel.AutoScroll);
-            Check(scrollLayout.VerticalScroll.Visible && applyButton.Parent != scrollLayout &&
-                  applyButton.Parent!.Bottom <= form.ClientSize.Height,
-                "filter settings scroll while apply remains visible");
-            Check(applyButton.FlatStyle == FlatStyle.Flat &&
-                  applyButton.FlatAppearance.BorderColor == Color.FromArgb(80, 80, 80),
-                "dark button border");
-            var themePicker = FindControlOfType<ComboBox>(form)!;
-            Check(themePicker.DrawMode == DrawMode.OwnerDrawFixed && themePicker.FlatStyle == FlatStyle.Flat,
-                "dark dropdown styling");
-            IntPtr handle = form.Handle;
-            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18985))
-            {
-                int titleBar = 0;
-                Check(Dwm.GetWindowAttribute(handle, 20, out titleBar, sizeof(int)) == 0 && titleBar == 1,
-                    "dark native title bar");
-            }
-            ThemeManager.Apply(form, AppTheme.Light);
-            Check(form.BackColor == SystemColors.Control, "light theme applied");
-            Check(themePicker.DrawMode == DrawMode.Normal && themePicker.FlatStyle == FlatStyle.Standard,
-                "light dropdown styling restored");
-            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18985))
-            {
-                int titleBar = 1;
-                Check(Dwm.GetWindowAttribute(handle, 20, out titleBar, sizeof(int)) == 0 && titleBar == 0,
-                    "light native title bar");
-            }
-            ThemeManager.Apply(form, AppTheme.Dark);
-            Check(form.BackColor == Color.FromArgb(30, 30, 30), "dark theme applied");
-
-            using (var bridgeController = GameBridgeController.CreateWindows(() => new GameBridge(0)))
-            using (var hotkeyWindow = new GameSelectionHotkeyWindow(bridgeController.Selection))
-            using (var runtime = new GameBridgeRuntime(bridgeController, hotkeyWindow, new WindowsGameBridgeOverlayFactory()))
-            using (var selectionView = new GameBridgeView(bridgeController, runtime, hotkeyWindow))
-            {
-                var toggleListener = typeof(GameBridgeView).GetMethod("ToggleListener", flags)!;
-                toggleListener.Invoke(selectionView, null);
-                Check(bridgeController.ActiveBridge != null && selectionView.ListenerText == "Stop listening",
-                    "WinForms listener action starts the shared controller");
-                var selectionController = (GameBridgeSelectionController)typeof(GameBridgeView).GetField("selection", flags)!.GetValue(selectionView)!;
-                var clickButton = (Button)typeof(GameBridgeView).GetField("clickToggle", flags)!.GetValue(selectionView)!;
-                selectionController.ToggleClicks(IntPtr.Zero);
-                Check(!selectionController.ClicksRequested && !clickButton.Enabled, "target clicks are opt-in");
-                typeof(GameBridgeView).GetMethod("ToggleSelection", flags)!.Invoke(selectionView, null);
-                typeof(GameBridgeView).GetMethod("ToggleClicks", flags)!.Invoke(selectionView, null);
-                bridgeController.SetRecording(true);
-                toggleListener.Invoke(selectionView, null);
-                Check(!selectionController.ClicksRequested && !clickButton.Enabled,
-                    "starting a passive recording disables target clicks");
-                Check(bridgeController.ActiveBridge != null, "WinForms listener remains running during recording");
-                Check(!selectionView.ClickAvailable, "target clicks cannot be enabled during a passive recording");
-                bridgeController.SetRecording(false);
-                Check(!selectionController.ClicksRequested && clickButton.Enabled,
-                    "ending recording requires explicit re-enabling of target clicks");
-                typeof(GameBridgeView).GetMethod("ToggleClicks", flags)!.Invoke(selectionView, null);
-                typeof(GameBridgeView).GetMethod("ToggleSelection", flags)!.Invoke(selectionView, null);
-                Check(!selectionController.ClicksRequested && !selectionController.SelectionRequested,
-                    "stopping selection also disables target clicks");
-                toggleListener.Invoke(selectionView, null);
-                Check(bridgeController.ActiveBridge == null && selectionView.ListenerText == "Start listening",
-                    "WinForms listener action stops the shared controller");
-            }
-
-            using (var bridgeController = GameBridgeController.CreateWindows(() => new GameBridge(0)))
-            using (var hotkeyWindow = new GameSelectionHotkeyWindow(bridgeController.Selection))
-            using (var runtime = new GameBridgeRuntime(bridgeController, hotkeyWindow, new WindowsGameBridgeOverlayFactory()))
-            using (var gameView = new GameBridgeView(bridgeController, runtime, hotkeyWindow))
-            using (var sender = new UdpClient())
-            {
-                bridgeController.Start();
-                Check(gameView.ListenerText == "Stop listening" && gameView.OverlayAvailable &&
-                      gameView.SelectionAvailable,
-                    "game view responds to listener startup outside the control");
-                bridgeController.ToggleOverlay();
-                Check(gameView.OverlayText == "Hide test overlay",
-                    "game view responds to overlay changes outside the control");
-                var testBridge = bridgeController.ActiveBridge!;
-                byte[] packet = Encoding.UTF8.GetBytes("""{"k":"ui","screen":"combat","win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1},"nodes":[{"id":"card_3","cls":"Card","rect":[640,720,180,260],"z":12,"enabled":true,"hovered":false,"flags":{"playable":true}}]}""");
-                sender.Send(packet, packet.Length, new IPEndPoint(IPAddress.Loopback, testBridge.Port));
-                Check(SpinWait.SpinUntil(() => testBridge.State.Snapshots == 1, 3000),
-                    "game bridge UI receives test snapshot");
-                typeof(GameBridgeView).GetMethod("RefreshState", flags)!.Invoke(gameView, null);
-                var list = FindControlOfType<ListView>(gameView)!;
-                Check(!bridgeController.DiagnosticsVisible && list.Items.Count == 0,
-                    "game bridge element list starts hidden and is not populated");
-                bridgeController.SetDiagnosticsVisible(true);
-                Check(list.Items.Count == 1 && list.Items[0].Text == "card_3" &&
-                      list.Items[0].SubItems[6].Text.Contains("playable", StringComparison.Ordinal),
-                    "game bridge UI displays received element and flags");
-                var existingRow = list.Items[0];
-                byte[] changed = Encoding.UTF8.GetBytes("""{"k":"ui","screen":"combat","win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1},"nodes":[{"id":"card_3","cls":"Card","rect":[650,720,180,260],"z":12,"enabled":true,"hovered":false,"flags":{"playable":false}}]}""");
-                sender.Send(changed, changed.Length, new IPEndPoint(IPAddress.Loopback, testBridge.Port));
-                Check(SpinWait.SpinUntil(() => testBridge.State.Snapshots == 2, 3000),
-                    "game bridge UI receives updated snapshot");
-                typeof(GameBridgeController).GetField("nextDiagnosticsUpdate", flags)!.SetValue(bridgeController, 0L);
-                typeof(GameBridgeView).GetMethod("RefreshState", flags)!.Invoke(gameView, null);
-                Check(ReferenceEquals(existingRow, list.Items[0]) &&
-                      list.Items[0].SubItems[2].Text.StartsWith("650", StringComparison.Ordinal) &&
-                      list.Items[0].SubItems[6].Text.Contains("false", StringComparison.Ordinal),
-                    "game bridge updates rows in place without rebuilding the list");
-                int diagnosticChanges = 0;
-                bridgeController.DiagnosticsChanged += (_, _) => diagnosticChanges++;
-                bridgeController.Stop();
-                Check(gameView.ListenerText == "Start listening" && !gameView.OverlayAvailable &&
-                      !gameView.SelectionAvailable && !gameView.ClickAvailable &&
-                      bridgeController.DiagnosticsSnapshot == null && list.Items.Count == 0 && diagnosticChanges == 1,
-                    "external listener stop clears game controls and diagnostics");
-                bridgeController.SetDiagnosticsVisible(false);
-                Check(!bridgeController.DiagnosticsVisible && list.Items.Count == 0,
-                    "game bridge element list can be hidden");
-            }
-
-            using (var bridgeController = GameBridgeController.CreateWindows(() => new GameBridge(0)))
-            using (var hotkeyWindow = new GameSelectionHotkeyWindow(bridgeController.Selection))
-            using (var runtime = new GameBridgeRuntime(bridgeController, hotkeyWindow, new WindowsGameBridgeOverlayFactory()))
-            {
-                bridgeController.Start();
-                bridgeController.ToggleOverlay();
-                GameBridge bridge = bridgeController.ActiveBridge!;
-                int port = bridge.Port;
-                var firstView = new GameBridgeView(bridgeController, runtime, hotkeyWindow);
-                var gameSettings = AppSettings.CreateDefault() with { GameRotateLeftKey = Keys.F10 };
-                firstView.SetSettings(gameSettings);
-                int disposedViewChanges = 0;
-                firstView.UiChanged += (_, _) => disposedViewChanges++;
-                bridgeController.Selection.ToggleSelection(IntPtr.Zero);
-                bridgeController.Selection.ToggleClicks(IntPtr.Zero);
-                firstView.Dispose();
-                int changesAfterDispose = disposedViewChanges;
-                Check(ReferenceEquals(bridgeController.ActiveBridge, bridge) &&
-                      !bridgeController.Selection.SelectionRequested && !bridgeController.Selection.ClicksRequested,
-                    "disposing the game view stops selection without disposing the listener");
-                bridgeController.SetRecording(true);
-                Check(disposedViewChanges == changesAfterDispose,
-                    "disposed game view no longer observes recording changes");
-                using (var secondView = new GameBridgeView(bridgeController, runtime, hotkeyWindow))
-                {
-                    Check(secondView.ListenerText == "Stop listening" && !secondView.ListenerAvailable &&
-                          secondView.OverlayText == "Hide test overlay" && secondView.OverlayAvailable &&
-                          !secondView.ClickAvailable && ReferenceEquals(bridgeController.Settings, gameSettings),
-                        "reattached game view retains settings, listener, overlay and recording lock");
-                    bridgeController.SetRecording(false);
-                    Check(secondView.ListenerAvailable && !secondView.ClickAvailable,
-                        "reattached game view updates after recording without enabling clicks");
-                }
-                Check(ReferenceEquals(bridgeController.ActiveBridge, bridge),
-                    "reattached game view does not own the listener");
-                runtime.Dispose();
-                bridgeController.Dispose();
-                using var rebound = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
-                Check(bridgeController.ActiveBridge == null, "controller disposal releases the listener port");
-            }
-
             RectangleF overlayRect = GameBridgeOverlay.ToOverlayRectangle([-1750.5, 120.25, 100, 50], new Point(-1920, 0));
             Check(overlayRect == new RectangleF(169.5f, 120.25f, 100, 50),
                 "bridge overlay translates screen pixels without applying scale twice");
@@ -1352,77 +1175,6 @@ try
                 Check(selectionOverlay.Visible, "per-pixel selection overlay is presented by Windows");
             }
 
-            var screen = Screen.PrimaryScreen ?? throw new Exception("No screen available for calibration UI test.");
-            using var calibrationForm = new CalibrationForm(screen, SystemInformation.VirtualScreen);
-            _ = calibrationForm.Handle;
-            var positionMethod = typeof(CalibrationForm).GetMethod("PointPosition", flags)!;
-            var clickMethod = typeof(CalibrationForm).GetMethod("OnPointClick", flags)!;
-            var completedField = typeof(CalibrationForm).GetField("completed", flags)!;
-            void Click(Point position) => clickMethod.Invoke(calibrationForm,
-                [null, new MouseEventArgs(MouseButtons.Left, 1, position.X, position.Y, 0)]);
-            Point firstPosition = (Point)positionMethod.Invoke(calibrationForm, [0])!;
-            Point firstGaze = calibrationForm.PointToScreen(firstPosition);
-            for (int i = 0; i < 4; i++) calibrationForm.AddSample(Environment.TickCount64, firstGaze);
-            Click(firstPosition);
-            Check(!((bool[])completedField.GetValue(calibrationForm)!)[0] &&
-                  ((string)typeof(CalibrationForm).GetField("message", flags)!.GetValue(calibrationForm)!).Contains("Fewer than 5"),
-                "calibration UI rejects a click with insufficient samples");
-            for (int index = 0; index < 25; index++)
-            {
-                Point position = (Point)positionMethod.Invoke(calibrationForm, [index])!;
-                Point gaze = calibrationForm.PointToScreen(position);
-                for (int i = 0; i < 5; i++) calibrationForm.AddSample(Environment.TickCount64, gaze);
-                Click(position);
-            }
-            Check(calibrationForm.DialogResult == DialogResult.OK && calibrationForm.Result != null &&
-                  calibrationForm.Result.RootMeanSquareError < 0.001,
-                "calibration UI collects all 25 clicks and fits the model");
-            using var curveView = new GazeCorrectionView { Manual = true };
-            curveView.Size = new Size(430, 280);
-            _ = curveView.Handle;
-            var down = typeof(GazeCorrectionView).GetMethod("OnMouseDown", flags)!;
-            var move = typeof(GazeCorrectionView).GetMethod("OnMouseMove", flags)!;
-            var up = typeof(GazeCorrectionView).GetMethod("OnMouseUp", flags)!;
-            Rectangle plot = (Rectangle)typeof(GazeCorrectionView).GetProperty("Plot", flags)!.GetValue(curveView)!;
-            int handleY = plot.Bottom - (int)Math.Round((1.0 - 1.0) * plot.Height / (2.0 - 1.0));
-            int targetY = plot.Bottom - (int)Math.Round((1.25 - 1.0) * plot.Height / (2.0 - 1.0));
-            down.Invoke(curveView, [new MouseEventArgs(MouseButtons.Left, 1, plot.Left, handleY, 0)]);
-            move.Invoke(curveView, [new MouseEventArgs(MouseButtons.Left, 0, plot.Left, targetY, 0)]);
-            up.Invoke(curveView, [new MouseEventArgs(MouseButtons.Left, 1, plot.Left, targetY, 0)]);
-            Check(curveView.LeftGainPercent >= 124 && curveView.LeftGainPercent <= 126 &&
-                  curveView.RightGainPercent == 100,
-                "dragging a manual gain endpoint updates its multiplier");
-            curveView.SetCurve(200, 200, 100);
-            using var curveImage = new Bitmap(curveView.Width, curveView.Height);
-            curveView.DrawToBitmap(curveImage, curveView.ClientRectangle);
-            Check(curveImage.GetPixel(plot.Left, plot.Top).ToArgb() == Color.OrangeRed.ToArgb(),
-                "gain chart renders the full 2.0x scale");
-
-            using var overlay = new GazeCalibrationOverlayForm(screen);
-            _ = overlay.Handle;
-            Point rawPosition = new(200, 220);
-            Point correctedPosition = new(340, 220);
-            Point rawScreen = overlay.PointToScreen(rawPosition);
-            Point correctedScreen = overlay.PointToScreen(correctedPosition);
-            overlay.UpdateGaze(rawScreen, correctedScreen);
-            using (var bitmap = new Bitmap(overlay.ClientSize.Width, overlay.ClientSize.Height))
-            {
-                overlay.DrawToBitmap(bitmap, overlay.ClientRectangle);
-                Check(bitmap.GetPixel(rawPosition.X, rawPosition.Y).ToArgb() == Color.OrangeRed.ToArgb() &&
-                      bitmap.GetPixel(correctedPosition.X + 20, correctedPosition.Y).ToArgb() == Color.ForestGreen.ToArgb(),
-                    "overlay displays raw and corrected gaze at their screen positions");
-            }
-            Point gridPoint = CalibrationGrid.PointPosition(overlay.ClientSize, 12);
-            typeof(GazeCalibrationOverlayForm).GetMethod("OnPointClick", flags)!.Invoke(overlay,
-                [null, new MouseEventArgs(MouseButtons.Left, 1, gridPoint.X, gridPoint.Y, 0)]);
-            Check((int)typeof(GazeCalibrationOverlayForm).GetField("selectedPoint", flags)!.GetValue(overlay)! == 12 &&
-                  gridPoint == (Point)positionMethod.Invoke(calibrationForm, [12])!,
-                "overlay shares the calibration grid and highlights a clicked point");
-            overlay.ClearGaze("Gaze tracking lost.");
-            Check(typeof(GazeCalibrationOverlayForm).GetField("rawGaze", flags)!.GetValue(overlay) == null &&
-                  typeof(GazeCalibrationOverlayForm).GetField("correctedGaze", flags)!.GetValue(overlay) == null &&
-                  (string)typeof(GazeCalibrationOverlayForm).GetField("trackingMessage", flags)!.GetValue(overlay)! == "Gaze tracking lost.",
-                "overlay clears both gaze markers when tracking is lost");
         }
         catch (Exception ex) { uiError = ex; }
     });
@@ -1456,33 +1208,4 @@ static void Expect<T>(Action action, string name) where T : Exception
     try { action(); }
     catch (T) { Console.WriteLine($"PASS: {name}"); return; }
     throw new Exception($"Expected {typeof(T).Name}: {name}");
-}
-
-static Control? FindControl(Control parent, string text)
-{
-    foreach (Control child in parent.Controls)
-    {
-        if (child.Text == text) return child;
-        Control? nested = FindControl(child, text);
-        if (nested != null) return nested;
-    }
-
-    return null;
-}
-
-static T? FindControlOfType<T>(Control parent) where T : Control
-{
-    foreach (Control child in parent.Controls)
-    {
-        if (child is T match) return match;
-        T? nested = FindControlOfType<T>(child);
-        if (nested != null) return nested;
-    }
-    return null;
-}
-
-internal static class Dwm
-{
-    [System.Runtime.InteropServices.DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
-    public static extern int GetWindowAttribute(IntPtr window, int attribute, out int value, int size);
 }

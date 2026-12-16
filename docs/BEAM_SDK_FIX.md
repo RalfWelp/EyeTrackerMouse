@@ -1,5 +1,8 @@
 # Beam SDK Path Detection & Tracking Status Fix
 
+Historische Notiz zu einer früheren Implementierung. Die damalige
+`MainForm`-Trackingprüfung ist inzwischen in die Trackingdienste ausgelagert.
+
 ## Problem
 - **Path Issue**: Beam SDK path war hartcodiert auf nur einen Pfad
 - **Tracking Issue**: `Poll()` Method war zu streng mit `ReceptionStatus` - wenn der Status `NotReceivingTrackingData` war, wurde die App abgebrochen, obwohl tatsächlich Gaze-Daten ankamen
@@ -26,7 +29,7 @@
 
 Funktioniert auf beiden Rechnern automatisch ohne manuelle Konfiguration!
 
-### 2. MainForm.cs - Fehlertolerante TrackingData Prüfung
+### 2. Frühere `MainForm`-Implementierung: fehlertolerante TrackingData-Prüfung
 
 **Vorher** (zu streng):
 ```csharp

@@ -8,7 +8,7 @@ die Detailansichten sind bewusst getrennt, damit sie lesbar bleiben.
 
 ```mermaid
 flowchart TD
-    Beam["Beam Eye Tracker<br/>und SDK"] -->|Blickdaten| App["Project Heimdall<br/>WinForms-App"]
+    Beam["Beam Eye Tracker<br/>und SDK"] -->|Blickdaten| App["Project Heimdall<br/>WPF-App"]
     Game["Slay the Spire 2<br/>mit Bridge-Mod"] -->|Spieldaten| App
     App -->|optional| Mouse["Windows-Maus<br/>und Overlays"]
     App -->|Aufnahme| Session[("Sitzung<br/>JSONL")]
@@ -24,7 +24,8 @@ optional. Die folgenden Diagramme zeigen die einzelnen Pfade genauer.
 ```mermaid
 flowchart TD
     Beam["Beam SDK"] -->|Callbacks| Tracking["BeamTrackingClient"]
-    Tracking -->|letzter Blickwert| Main["MainForm<br/>UI-Timer und Status"]
+    Tracking -->|Samples| Session["TrackingSession"]
+    Session --> Main["MainWindow<br/>WPF-Status und UI-Timer"]
     Main --> Correction["Kalibrierung oder<br/>manuelle Korrektur"]
     Correction --> Cursor["CursorController<br/>Deadzone und Glättung"]
     Cursor -->|wenn aktiviert| Windows["Windows-Cursor"]
@@ -77,7 +78,7 @@ sie sind nicht Bestandteil des dargestellten Live-Pfads.
 
 | Bereich | Dateien |
 |---|---|
-| App und Tracking | [MainForm.cs](../../src/UI/MainForm.cs), [BeamTrackingClient.cs](../../src/Tracking/BeamTrackingClient.cs), [CursorController.cs](../../src/Tracking/CursorController.cs) |
-| Spielanbindung | [GameBridge.cs](../../src/GameBridge/GameBridge.cs), [GameBridgeView.cs](../../src/GameBridge/GameBridgeView.cs), [Mod-Bridge](../../mod/Sts2GazeBridge/Bridge.cs) |
+| App und Tracking | [MainWindow.xaml.cs](../../src/UI/MainWindow.xaml.cs), [ApplicationServices.cs](../../src/ApplicationServices.cs), [BeamTrackingClient.cs](../../src/Tracking/BeamTrackingClient.cs), [CursorController.cs](../../src/Tracking/CursorController.cs) |
+| Spielanbindung | [GameBridge.cs](../../src/GameBridge/GameBridge.cs), [GameBridgeRuntime.cs](../../src/GameBridge/GameBridgeRuntime.cs), [Mod-Bridge](../../mod/Sts2GazeBridge/Bridge.cs) |
 | Aufzeichnung | [GazeRecorder.cs](../../src/Recording/GazeRecorder.cs) |
 | Auswahl und Replay | [Targeting](../../src/Targeting/), [Replay-Programm](../../tools/Replay/Program.cs) |

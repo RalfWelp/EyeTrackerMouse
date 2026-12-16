@@ -11,6 +11,8 @@ internal sealed class TrackingGazeDisplayState(
 {
     private StatusGazeSample? sample;
 
+    public event EventHandler? Changed;
+
     public StatusGazeSample? Current =>
         connected() && freshness.IsFresh(timestamp(), timeout()) ? sample : null;
 
@@ -18,8 +20,14 @@ internal sealed class TrackingGazeDisplayState(
     {
         bool changed = sample != value;
         sample = value;
+        if (changed) Changed?.Invoke(this, EventArgs.Empty);
         return changed;
     }
 
-    public void Clear() => sample = null;
+    public void Clear()
+    {
+        if (sample == null) return;
+        sample = null;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
 }

@@ -4,12 +4,23 @@ internal enum TrackingConnectionStatus { Disconnected, Connected, Faulted }
 
 internal sealed class TrackingConnectionDisplayState
 {
-    public TrackingConnectionStatus Status { get; private set; }
+    private TrackingConnectionStatus status;
 
-    public bool Connected => Status == TrackingConnectionStatus.Connected;
-    public bool Faulted => Status == TrackingConnectionStatus.Faulted;
+    public event EventHandler? Changed;
 
-    public void SetDisconnected() => Status = TrackingConnectionStatus.Disconnected;
-    public void SetConnected() => Status = TrackingConnectionStatus.Connected;
-    public void SetFaulted() => Status = TrackingConnectionStatus.Faulted;
+    public TrackingConnectionStatus Status => status;
+
+    public bool Connected => status == TrackingConnectionStatus.Connected;
+    public bool Faulted => status == TrackingConnectionStatus.Faulted;
+
+    public void SetDisconnected() => Set(TrackingConnectionStatus.Disconnected);
+    public void SetConnected() => Set(TrackingConnectionStatus.Connected);
+    public void SetFaulted() => Set(TrackingConnectionStatus.Faulted);
+
+    private void Set(TrackingConnectionStatus value)
+    {
+        if (status == value) return;
+        status = value;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
 }

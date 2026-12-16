@@ -13,7 +13,7 @@ public partial class VisualSettingsPanel : Wpf.UserControl
         public override string ToString() => Label;
     }
 
-    private MainForm? backend;
+    private ApplicationServices? services;
     private readonly Dictionary<string, OverlayProfile> drafts = new(StringComparer.Ordinal);
     private OverlayProfile? newDraft;
     private int startRgb;
@@ -23,10 +23,10 @@ public partial class VisualSettingsPanel : Wpf.UserControl
 
     public VisualSettingsPanel() => InitializeComponent();
 
-    internal void Initialize(MainForm form)
+    internal void Initialize(ApplicationServices services)
     {
-        backend = form;
-        form.SettingsChanged += (_, _) => { if (!committing) RefreshProfiles(); };
+        this.services = services;
+        services.SettingsChanged += (_, _) => { if (!committing) RefreshProfiles(); };
         RefreshProfiles();
     }
 
@@ -35,8 +35,8 @@ public partial class VisualSettingsPanel : Wpf.UserControl
 
     private void RefreshProfiles(string? selectedName, bool selectNew = false)
     {
-        if (backend == null) return;
-        OverlayProfileSet profiles = backend.CurrentSettings.GetOverlayProfiles();
+        if (services == null) return;
+        OverlayProfileSet profiles = services.Settings.GetOverlayProfiles();
         var options = profiles.Profiles.Select(profile => new ProfileOption(profile.Name)).ToList();
         foreach (string name in drafts.Keys.Where(name => !profiles.Profiles.Any(profile => profile.Name == name)))
             options.Add(new ProfileOption(name));
@@ -75,9 +75,9 @@ public partial class VisualSettingsPanel : Wpf.UserControl
 
     private void OverlayEditorSelectionChanged(object sender, Wpf.SelectionChangedEventArgs e)
     {
-        if (updating || backend == null || OverlayEditorProfile.SelectedItem is not ProfileOption selected) return;
+        if (updating || services == null || OverlayEditorProfile.SelectedItem is not ProfileOption selected) return;
         updating = true;
-        try { LoadSelected(selected, backend.CurrentSettings.GetOverlayProfiles()); }
+        try { LoadSelected(selected, services.Settings.GetOverlayProfiles()); }
         finally { updating = false; }
     }
 
@@ -116,14 +116,14 @@ public partial class VisualSettingsPanel : Wpf.UserControl
 
     private void SaveOverlayProfileClick(object sender, RoutedEventArgs e)
     {
-        if (backend == null || OverlayEditorProfile.SelectedItem is not ProfileOption option) return;
+        if (services == null || OverlayEditorProfile.SelectedItem is not ProfileOption option) return;
         OverlayProfile draft = ReadProfile();
         if (option.Name == null)
         {
             SaveProfile(draft, overwrite: false);
             return;
         }
-        OverlayProfile? saved = backend.CurrentSettings.GetOverlayProfiles().Profiles
+        OverlayProfile? saved = services.Settings.GetOverlayProfiles().Profiles
             .FirstOrDefault(profile => profile.Name == option.Name);
         if (saved == null)
         {
@@ -138,15 +138,15 @@ public partial class VisualSettingsPanel : Wpf.UserControl
         }
         var owner = Window.GetWindow(this) ?? throw new InvalidOperationException("Visual Settings window is unavailable.");
         var dialog = new VisualProfileSaveWindow(owner, draft,
-            backend.CurrentSettings.GetOverlayProfiles().Profiles.Select(profile => profile.Name));
+            services.Settings.GetOverlayProfiles().Profiles.Select(profile => profile.Name));
         if (dialog.ShowDialog() != true) return;
         SaveProfile(dialog.Overwrite ? draft : draft with { Name = dialog.NewName! }, dialog.Overwrite);
     }
 
     private void SaveProfile(OverlayProfile profile, bool overwrite)
     {
-        if (backend == null || OverlayEditorProfile.SelectedItem is not ProfileOption option) return;
-        OverlayProfileSet current = backend.CurrentSettings.GetOverlayProfiles();
+        if (services == null || OverlayEditorProfile.SelectedItem is not ProfileOption option) return;
+        OverlayProfileSet current = services.Settings.GetOverlayProfiles();
         try
         {
             profile.Validate();
@@ -159,11 +159,11 @@ public partial class VisualSettingsPanel : Wpf.UserControl
                 ? current.Profiles.Select(item => item.Name == profile.Name ? profile : item).ToArray()
                 : [.. current.Profiles, profile];
             var set = new OverlayProfileSet { ActiveName = current.ActiveName, Profiles = profiles };
-            AppSettings candidate = backend.CurrentSettings with { OverlayProfiles = set };
+            AppSettings candidate = services.Settings with { OverlayProfiles = set };
             if (profile.Name == set.ActiveName) candidate = profile.ApplyTo(candidate);
             committing = true;
             string? error;
-            try { error = backend.ApplySettingsFromUi(candidate); }
+            try { error = services.ApplySettings(candidate); }
             finally { committing = false; }
             if (error != null) { OverlayMessage.Text = error; return; }
             if (option.Name == null) newDraft = null;
@@ -176,8 +176,8 @@ public partial class VisualSettingsPanel : Wpf.UserControl
 
     private void DeleteOverlayProfileClick(object sender, RoutedEventArgs e)
     {
-        if (backend == null || OverlayEditorProfile.SelectedItem is not ProfileOption option) return;
-        if (option.Name == backend.CurrentSettings.GetOverlayProfiles().ActiveName)
+        if (services == null || OverlayEditorProfile.SelectedItem is not ProfileOption option) return;
+        if (option.Name == services.Settings.GetOverlayProfiles().ActiveName)
         {
             OverlayMessage.Text = "Select another active profile in Game Bridge before deleting this one.";
             return;
@@ -194,8 +194,8 @@ public partial class VisualSettingsPanel : Wpf.UserControl
 
     private void ConfirmDeleteClick(object sender, RoutedEventArgs e)
     {
-        if (backend == null || OverlayEditorProfile.SelectedItem is not ProfileOption option) return;
-        OverlayProfileSet current = backend.CurrentSettings.GetOverlayProfiles();
+        if (services == null || OverlayEditorProfile.SelectedItem is not ProfileOption option) return;
+        OverlayProfileSet current = services.Settings.GetOverlayProfiles();
         if (option.Name == current.ActiveName)
         {
             DeleteConfirmation.Visibility = Visibility.Collapsed;
@@ -211,7 +211,7 @@ public partial class VisualSettingsPanel : Wpf.UserControl
             };
             committing = true;
             string? error;
-            try { error = backend.ApplySettingsFromUi(backend.CurrentSettings with { OverlayProfiles = set }); }
+            try { error = services.ApplySettings(services.Settings with { OverlayProfiles = set }); }
             finally { committing = false; }
             if (error != null) { OverlayMessage.Text = error; return; }
         }
