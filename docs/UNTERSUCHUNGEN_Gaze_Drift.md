@@ -196,7 +196,7 @@ Empfohlene Fortsetzung:
 
 ## Dateien und Reproduzierbarkeit
 
-- Roadmap: [PLAN_GazeTargeting.md](./PLAN_GazeTargeting.md)
+- Roadmap: [ROADMAP.md](./ROADMAP.md), Ist-Stand: [HEIMDALL_STATUS.md](./HEIMDALL_STATUS.md)
 - Replay: [tools/Replay](../tools/Replay), Modelle und Auswertung:
   [Targeting](../src/Targeting)
 - Lokale Ergebnisse im Ordner `Documents\EyeTrackerMouse\GazeRecordings`:

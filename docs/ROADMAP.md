@@ -1,0 +1,567 @@
+# Project Heimdall – Roadmap
+
+Stand: 2026-12-22
+
+Dieses Dokument enthält **nur künftige und noch nicht abgenommene Arbeit**.
+Was heute vorhanden ist, steht in [HEIMDALL_STATUS.md](./HEIMDALL_STATUS.md).
+Erledigte Arbeitspakete und überholte Entwürfe liegen im
+[Archiv](./historical/ARCHIV_Plan_GazeTargeting_2026-12.md).
+
+Ein offenes Kästchen kennzeichnet nicht abgenommene Arbeit. Die
+Implementierung kann trotzdem schon ganz oder teilweise vorhanden sein.
+Abgeschlossene Punkte wandern in den Status bzw. ins Archiv. Die Roadmap
+bleibt dadurch kurz.
+
+## Arbeitsregel
+
+- Immer nur die nächste offene Etappe bzw. das nächste Paket eines Strangs
+  bearbeiten und darin ohne Zwischenstopp bis zum Abschluss aller Unterpunkte
+  arbeiten.
+- Abgeschlossen ist ein Paket erst, wenn Implementierung, Dokumentation,
+  betroffene Tests und Abschlussprüfung erfolgreich sind. Dann wird es hier
+  entfernt und im Status vermerkt.
+- Bei einem echten Blocker oder einer Sitzungsgrenze werden Zwischenstand,
+  offene Punkte und der nächste konkrete Schritt hier festgehalten. Beim
+  Fortsetzen wird zuerst dieses Paket beendet.
+- Leitprinzip: **erst messen, dann steuern.**
+
+## Überblick
+
+| Strang | Nächster Schritt |
+|---|---|
+| [1. Grundlagen und Oberfläche](#1-grundlagen-und-oberfläche) | Lokalisierung, Tastenbelegung, Developer-Bereich |
+| [2. Zielerkennung (Slay the Spire 2)](#2-zielerkennung-slay-the-spire-2) | Passive Aufnahmen und Replay abnehmen |
+| [3. Spielprofile und Deep Rock Galactic](#3-spielprofile-und-deep-rock-galactic) | D0 (Machbarkeit) und P1 (Profil-Architektur), parallel möglich |
+
+Die drei Stränge sind weitgehend unabhängig. Nur P1 berührt Strang 1, weil
+dort die Profilauswahl der Game-Bridge-Seite entsteht.
+
+## 1. Grundlagen und Oberfläche
+
+### 1.1 Lizenz
+
+- [ ] Offene Rechte und Bedingungen für eine konkrete Veröffentlichung klären.
+- [ ] Bedingungen für neue UI-Bibliotheken und Piktogramme vor ihrer Auswahl
+  prüfen. Bei unklaren Rechten keine Freigabe zur Veröffentlichung annehmen.
+
+Befund und offene Schritte: [Lizenzanalyse](./LIZENZ_ANALYSE.md).
+
+### 1.2 Architektur-Blockdiagramm
+
+Der [Mermaid-Entwurf](./diagramme/ARCHITEKTUR.md) ist kein formales
+SysML-Modell.
+
+- [ ] Gesamtsystem und Grenzen darstellen: App, Beam SDK, Spiel, Mod, lokale
+  Kommunikation, Aufzeichnung und Replay.
+- [ ] Module, Abhängigkeiten und wesentliche Datenflüsse zeigen; vorhandene und
+  geplante Komponenten eindeutig unterscheiden.
+- [ ] Diagramm gegen den aktuellen Code prüfen und für spätere Änderungen
+  auffindbar dokumentieren.
+
+### 1.3 Overlay gestalten und konfigurieren
+
+- [ ] Zahl oben links am Rahmen entfernen.
+- [ ] Transparenzverlauf nach außen um den Rahmen gestalten, zunächst mit
+  etwa 10 px Breite.
+- [ ] Breite des äußeren Verlaufs in den Overlay-Profilen (Visual Settings)
+  konfigurierbar machen und in der Vorschau zeigen.
+- [ ] Darstellung und Einstellungen am Gaming-PC mit der tatsächlich
+  verwendeten Auflösung und Skalierung manuell prüfen.
+
+### 1.4 Oberfläche
+
+- [ ] **Lokalisierung:** Englisch ist die Standardsprache; Deutsch, Spanisch
+  und Französisch sind wählbar. Die Übersetzung umfasst Navigation,
+  Einstellungen, Kalibrierung, Overlays sowie Status-, Validierungs- und
+  Fehlermeldungen. Die Sprachwahl wird gespeichert und in allen vier Sprachen
+  geprüft. Fehlende Übersetzungen dürfen nicht unbemerkt als vollständig gelten.
+- [ ] Klick- und Rotationstasten der Game Bridge in der Oberfläche
+  konfigurierbar machen, mit Konfliktprüfung.
+- [ ] Game Bridge mit echter Profilauswahl. Sie entsteht in Etappe
+  [P1](#p1-profil-architektur-in-der-game-bridge).
+- [ ] Übrige Funktionen in einen Developer-Bereich verschieben, ohne sie zu
+  entfernen; bestehende Bedienung und Einstellungen erhalten. Das
+  ursprüngliche Navigationskonzept steht im Archiv.
+- [ ] Layout und Bedienbarkeit von Piktogrammen und Farbkonzept vollständig
+  manuell prüfen (visuelle Abnahme).
+
+### 1.5 Offene Praxisprüfungen
+
+Diese Seiten sind implementiert und automatisiert getestet. Mit Tracker und
+Spiel fehlt noch die praktische Abnahme:
+
+- [ ] Status: Bedienung und Live-Aktualisierung mit aktivem Tracker.
+- [ ] Gaze Recorder: Aufnahme, Fehlerdialoge und Schließen während einer
+  Aufnahme mit Tracker und Spiel.
+- [ ] Game Bridge: Darstellung, Flackerfreiheit der Elementliste, Hotkeys und
+  Overlays im echten Spiel.
+- [ ] Gaze Correction: Kalibrierung, Dialoge, Kurvenbedienung und Overlay bei
+  verschiedenen Bildschirmgrößen und DPI-Skalierungen.
+- [ ] General Settings: Dateidialoge und tatsächliche Übernahme mit Tracker und
+  Hotkeys.
+
+## 2. Zielerkennung (Slay the Spire 2)
+
+Ziel: Das System erkennt, welches Element ich anschaue, und wird darin über
+die Zeit besser. Zwischenergebnisse stehen im
+[Status, Abschnitt Messstand](./HEIMDALL_STATUS.md#7-messstand).
+
+#### Schritt 1. Fixationsdetektor
+
+- [ ] Schwellen gegen manuelle Fixationslabels validieren.
+
+#### Schritt 2. Mod-Bridge
+
+- [ ] Weitere Spielziele, Klicktypen und Randfälle der heuristischen
+  Gestenklassifikation prüfen; fehlende Abdeckung kenntlich machen.
+
+**Abnahme:** ausreichende Abdeckung für die vorgesehenen Aufnahmen und
+korrekte Zuordnung der dafür verwendeten Ereignisse.
+
+#### Schritt 3. Passive Aufnahmen und Replay
+
+- [ ] 3–5 passive Runs mit ausreichend manuellen Klicks und unterschiedlichen
+  Situationen aufzeichnen; mindestens eine längere Sitzung zur Beobachtung
+  von Drift. Ein vollständiger Spieldurchlauf ist nicht nötig.
+- [ ] Gaze, Spielereignisse und den für die Auswertung nötigen Kontext
+  gemeinsam aufzeichnen; Qualität und Ausschlüsse prüfen.
+- [ ] Im Replay Rohblick und statische Kalibrierung als Baselines auf denselben
+  auswertbaren Klicks vergleichen.
+- [ ] Metriken und Ausschlüsse pro Run als CSV ausgeben und prüfen.
+
+#### Schritt 4. Driftkorrektur
+
+- [ ] Steady Start als Referenz; danach Drift Compass, Drift Pilot, Gaze Map
+  und Head Compass in dieser Reihenfolge vergleichen (Ansätze: 2.1).
+- [ ] Silent Align bei Bedarf als optionalen Ansatz untersuchen.
+- [ ] Alle Vergleiche prequential und auf denselben auswertbaren Klicks;
+  Fehler über die Zeit, Top-1/Top-3 und Ausschlüsse pro Run berichten.
+- [ ] Eine Variante nur als Verbesserung bewerten, wenn die Daten sie
+  gegenüber der Referenz stützen.
+
+#### Schritt 5. Zielmodell
+
+- [ ] Handgebautes TargetModel v0 mit Kandidaten-Ranking untersuchen (2.2).
+- [ ] Anschließend lernenden Ranker v1 entwickeln und vergleichen.
+- [ ] Lernkurve über die Runs auswerten.
+
+**Abnahme:** Die Lernkurve steigt über die Runs.
+
+#### Schritt 6. Closed Loop
+
+- [ ] Zunächst den Favoriten im Overlay anzeigen, ohne die Maus zu steuern.
+- [ ] Erst danach optional sanftes Cursor-Snapping mit Hysterese über die
+  bestehende Pipeline (`CursorController`) erproben.
+
+### 2.1 Konzept Drift-Kompensation
+
+Im passiven Prototyp ergibt ein als Klick bestätigtes Ereignis ein Label:
+Fixation `g` (korrigierter Blickpunkt) gegen die tatsächliche Klickposition
+`t`, sofern sie im zugeordneten Rechteck liegt. Residuum `r = t − g`. Die
+Position ist ein Näherungswert für die Blickabsicht und nicht zwingend die
+Rechteckmitte.
+
+**Label-Zuordnung:** die letzte stabile Fixation, die höchstens ca. 600 ms vor
+dem Klick endet. Der Blick geht der Hand voraus, deshalb nicht den Blick im
+Moment des Klicks nehmen.
+
+**Qualitäts-Gate** (Update nur, wenn alles zutrifft):
+- Fixation ≥ ca. 100 ms und Streuung unter Schwelle (Start: 40 px, später in
+  Grad),
+- Beam-Confidence nicht `Low`/`LostTracking`,
+- Klick war ein Mausklick auf ein Node (kein Hotkey, kein Controller),
+- Residuum nicht extrem (Huber-Gewichtung statt hartem Abschneiden).
+
+**Gewicht nach Zielgröße:** `R = σ_Tracker² + σ_Ziel²` mit `σ_Ziel ≈ Größe/4`.
+Ein Klick auf einen kleinen Button sagt mehr über den Versatz als ein Klick
+auf eine große Karte.
+
+**Ansätze in Umsetzungs- und Vergleichsreihenfolge:**
+1. **Steady Start:** statische 25-Punkt-Kalibrierung ohne Driftkorrektur als
+   Referenz.
+2. **Drift Compass:** einfacher gleitender 2D-Offset aus zuverlässigen
+   Klick-Residuen.
+3. **Drift Pilot:** adaptiver 2D-Offset mit Random-Walk-Kalman-Filter;
+   unsichere Labels erhalten weniger Gewicht, optionale Sprungerkennung.
+4. **Gaze Map:** positionsabhängiger Offset `b = W · [1, x, y]`, z. B. per
+   Recursive Least Squares mit Vergessensfaktor.
+5. **Head Compass:** Gaze Map um Kopfposition und -rotation erweitert; nur bei
+   stabilen Head-Pose-Daten und mit Schutz vor Überanpassung.
+6. **Silent Align (optional):** Fixationen ohne Klick als schwache Hinweise;
+   höheres Fehlerrisiko, weil das tatsächliche Ziel unbekannt ist.
+
+Alle Varianten zuerst passiv im Replay und **test-then-train** prüfen.
+Maus-Drags und unbekannte Gesten sind keine Klick-Labels. Anfangswerte und
+Qualitäts-Gate sind vorläufig.
+
+**Zusammenspiel mit dem Bestand:**
+`final = CalibrationModel.Correct(raw) + DriftCompensator.Offset(φ)`. Die
+25-Punkt-Kalibrierung bleibt die Startbasis; bei Neukalibrierung wird der
+Drift-Zustand zurückgesetzt. Die Residuen-Kovarianz liefert zugleich das `σ`
+für das Zielmodell.
+
+### 2.2 Konzept Zielmodell
+
+Kandidaten: alle sichtbaren, aktivierten Nodes aus dem letzten UI-Snapshot.
+
+- **v0 (handgebaut, Bayes über die Fixation):**
+  `P(i) ∝ Prior(i) · exp(−d_i² / 2σ²)`, `d_i` = Abstand des korrigierten
+  Blicks zum Rechteck i (0 innen), `σ` anfangs ca. 50 px (≈ 1,5°), später aus
+  den Residuen. Über die Fixationsdauer akkumulieren (Idee aus BayesGaze).
+  Prior aus Elementtyp, Größe und Spielzustand.
+- **v1 (lernend):** Softmax-Ranker (Conditional Logit) mit den Merkmalen
+  Abstand, innen/außen, Typ, Größe, Z-Order, Spielzustand, Fixationsdauer,
+  bisherige Klickhäufigkeit je Typ und letzter Klick. Online per SGD nach
+  jedem Klick, optional offline neu trainiert.
+
+### 2.3 Messung
+
+Metriken pro Sitzung und über die Zeit:
+- Top-1- und Top-3-Trefferquote, Log-Loss,
+- Fehler in px und Grad über die Sitzungszeit seit Kalibrierung,
+- Vorhersagequalität 300 / 150 / 0 ms **vor** dem Klick,
+- Lernkurve: Trefferquote über die Anzahl bisheriger Klicks.
+
+Vergleichsstufen, jede im Replay gegen dieselbe Sitzung:
+1. nächstes Element zum **Rohblick**,
+2. plus `CalibrationModel`,
+3. plus Drift Compass, Drift Pilot, Gaze Map und Head Compass; Silent Align
+   optional,
+4. plus Spielzustand als Prior,
+5. plus gelernter Ranker.
+
+Der Drift-Plot (Fehler über Zeit, mit und ohne Kompensation) ist das erste
+vorzeigbare Ergebnis.
+
+## 3. Spielprofile und Deep Rock Galactic
+
+Ziel: Die Game Bridge erhält echte **Spielprofile**. Slay the Spire 2 bleibt
+das erste Profil, ohne Verhaltensänderung. **Deep Rock Galactic (DRG)** wird
+das zweite. Im DRG-Profil schaltet eine Taste einen **Aim-Lock-Modus** ein:
+Schaut man in die Nähe eines Gegners, übernimmt das System den restlichen Weg
+des Fadenkreuzes bis auf den Gegner.
+
+**Reihenfolge:** D0 und P1 sind unabhängig und dürfen parallel laufen, danach
+D1 → D2 → D3 → D4. D1 und D2 sind passiv; erst D3 bewegt das Fadenkreuz.
+Klassennamen und Engine-Details zu DRG sind **Annahmen bis zur Prüfung in D0**.
+
+### 3.1 Etappen
+
+#### D0. Machbarkeit und Rahmen (Spike)
+
+- [ ] Fairness- und Nutzungsrahmen festlegen: Aim-Lock nur im Solo-Spiel
+  bzw. in privaten Sitzungen mit Modded-Save; nie auf Vanilla-Servern oder in
+  öffentlichen Lobbys. Ergebnis in 3.8 und in der
+  [Lizenzanalyse](./LIZENZ_ANALYSE.md) dokumentieren.
+- [ ] UE4SS für DRG installieren; Engine-Version und UE4SS-Kompatibilität
+  am aktuellen Spielstand prüfen.
+- [ ] Mit dem UE4SS-Header-/Objekt-Dump die tatsächlichen Klassen für
+  Gegner, Lebenszustand/Health, Spielercharakter, `PlayerController`,
+  Kamera (`PlayerCameraManager`, FOV) und Sitzungsstatus (Solo/Host/Client)
+  ermitteln. Annahmen in 3.7 durch geprüfte Namen ersetzen.
+- [ ] Minimal-Mod in `mod/DrgGazeBridge/`: Heartbeat per UDP an Heimdall;
+  Heimdall zeigt „DRG verbunden“ (ein Testempfänger genügt).
+- [ ] Spike Aim-Pfad: im Solo-Spiel testweise die Control Rotation aus der
+  Mod um einen festen Winkel drehen **und** alternativ relative
+  `SendInput`-Mausbewegung messen. Entscheidung (Empfehlung: Mod-seitige
+  Rotation, siehe 3.6) mit Messwerten festhalten.
+
+**Ergebnis:** begründete Entscheidung für Mod-Technik und Aim-Pfad, geprüfte
+Klassenliste, Heartbeat-Verbindung, dokumentierter Nutzungsrahmen.
+
+#### P1. Profil-Architektur in der Game Bridge
+
+Reiner Umbau in Heimdall, **ohne Verhaltensänderung für StS2**.
+
+- [ ] `IGameProfile` einführen (Id, Anzeigename, Prozessname, Ports,
+  Nachrichtenparser/-validierung, Interaktionsmodus, Hotkey-Satz,
+  Overlay-Fabrik). Registry mit `Sts2Profile` und vorerst leerem
+  `DrgProfile`.
+- [ ] StS2-Spezifisches aus dem allgemeinen Code lösen: den hart codierten
+  Prozessnamen `SlayTheSpire2` in `GameBridgeRuntime.GetGameForeground`, die
+  `GameAim.IsSupported`-Zieltypen sowie `GameSnapshot`/`GameClick`-Parsing und
+  Auswahl-Logik nach `src/GameBridge/Profiles/Sts2/` verschieben.
+- [ ] `GameBridge` (UDP-Empfang, Zustand, Zähler, Fehler) generisch machen;
+  das Profil liefert Parser und Zustandstyp. Ein optionales Protokollfeld
+  `"v"` einführen, ohne alte StS2-Nachrichten abzulehnen.
+- [ ] `AppSettings`: aktives Spielprofil und profilspezifische Einstellungen
+  (eigener Unterknoten je Profil) mit Validierung und Roundtrip-Test; alte
+  Einstellungsdateien laden unverändert als StS2.
+- [ ] WPF Game-Bridge-Seite: Profil-Dropdown echt anbinden; Wechsel nur bei
+  gestoppter Bridge und ohne aktive Aufnahme. Hinzufügen/Löschen bleiben
+  Platzhalter (Profile sind Code, keine Nutzerdaten).
+- [ ] Recorder: Profil-Id im Session-Header; Replay ignoriert fremde Profile
+  mit klarer Meldung.
+- [ ] Alle bestehenden Game-Bridge-, Hotkey- und Recorder-Tests grün;
+  Praxistest StS2 unverändert. [Architekturdiagramm](./diagramme/ARCHITEKTUR.md)
+  um Profile ergänzen.
+
+**Ergebnis:** auswählbare Spielprofile; StS2 funktioniert wie vorher; DRG ist
+als leeres Profil wählbar.
+
+#### D1. Passive DRG-Bridge
+
+- [ ] Mod sendet `drg_frame` mit ca. 60 Hz (3.5): Fenster/Viewport, Kamera
+  (Position, Rotation, FOV), Sitzungsstatus und alle relevanten Gegner mit
+  Id, Klasse, Lebend-Flag, Distanz, Sichtlinie, projiziertem Zielpunkt und
+  projizierter Bounding-Box in Bildschirm-Pixeln.
+- [ ] Mod sendet `drg_event` für Schuss, Treffer, Kill, Missionsstart und
+  -ende (Treffer und Kill dienen später als Labels).
+- [ ] Heimdall: DRG-Parser mit Validierung und Grenzwerten wie bei StS2;
+  Prozessprüfung auf das DRG-Fenster; Statusanzeige auf der
+  Game-Bridge-Seite.
+- [ ] Debug-Overlay zeichnet Gegner-Markierungen und Sichtlinien-Status
+  über das Spiel (klickdurchlässig wie das StS2-Overlay).
+- [ ] Recorder schreibt DRG-Frames und -Events mit lokalem Empfangszeitstempel.
+- [ ] Abnahme: Markierungen liegen bei verschiedenen Auflösungen, FOV-Werten
+  und Fenstermodi sichtbar auf den Gegnern; Frame-Rate, Paketgröße und
+  Verluste sind gemessen und dokumentiert.
+
+**Ergebnis:** Heimdall „sieht“ die Gegner von DRG passiv und kann sie
+aufzeichnen; das Spiel wird nicht beeinflusst.
+
+#### D2. Blickbasierte Zielwahl (nur Anzeige)
+
+- [ ] Kandidatenauswahl in **Winkeln statt Pixeln**: Blickstrahl aus
+  Blickpunkt, Viewport und FOV berechnen; Winkelabstand zu jedem
+  Gegner-Zielpunkt bzw. zur Bounding-Box (3.6).
+- [ ] Zielbindung für Bewegtziele: statt I-DT-Fixation ein
+  zielverankertes Verweilen (der Blick folgt dem Gegner, Smooth Pursuit);
+  Hysterese und Mindestverweildauer. Neue Logik in `src/Targeting/` ohne
+  UI-Abhängigkeit, mit Unit-Tests auf synthetischen Bahnen.
+- [ ] Priorität: Sichtlinie, Distanz, Winkel; das aktuelle Ziel wird
+  bevorzugt (Hysterese). Gegner ohne Sichtlinie und tote Gegner sind
+  ausgeschlossen.
+- [ ] Modus-Taste (Profil-Hotkey) schaltet den Aim-Lock-Modus an und aus;
+  im Modus zeigt das Overlay den Favoriten, **ohne** zu zielen.
+- [ ] Mehrere passive Runs aufzeichnen; im Replay messen, wie oft der
+  Favorit der Gegner ist, den man anschließend trifft (`drg_event` Treffer als
+  Label), und bei welchem Radius und Verweilwert.
+- [ ] Startwerte für Radius, Verweildauer und Hysterese aus den Daten ableiten.
+
+**Ergebnis:** belastbar gemessene Zielwahl; die Parameter sind aus Aufnahmen
+begründet, nicht geraten.
+
+#### D3. Aim-Lock (Closed Loop)
+
+- [ ] Rückkanal App → Mod (`lock`, `release`, `heartbeat`; 3.5).
+- [ ] Mod führt die Drehung pro Frame aus: begrenzte Winkelgeschwindigkeit,
+  weiches Abbremsen, Ende bei Toleranz; optionales Nachführen, solange die
+  Lock-Taste gehalten wird (Profil-Einstellung).
+- [ ] Zustandsautomat in Heimdall (3.6): Idle → Kandidat → Lock → Halten →
+  Freigabe. Freigabe bei eigener Mausbewegung über Schwellwert, Ziel
+  tot oder ohne Sichtlinie, Blick verlässt das Ziel, Modus aus, Fokusverlust,
+  veralteten Daten, Timeout oder fehlendem Heartbeat.
+- [ ] Sicherheitssperren auf beiden Seiten: Die Mod verweigert den Lock
+  außerhalb einer Solo- oder privaten Sitzung und stoppt ohne Heartbeat
+  sofort. Heimdall sperrt den Lock während einer passiven Aufnahme (wie
+  Zielklicks bei StS2) und bei pausiertem Tracking.
+- [ ] Optionaler Fallback, falls die Mod-Rotation in D0 scheitert:
+  relative `SendInput`-Bewegung im geschlossenen Regelkreis mit
+  gemessener Sensitivität.
+- [ ] Praxistest im Solo-Spiel: Lock-Erfolgsquote, Zeit bis zum Lock,
+  Fehl-Locks und Abbrüche durch Nutzereingabe messen und dokumentieren.
+
+**Ergebnis:** funktionsfähiger, jederzeit übersteuerbarer Aim-Lock im
+Solo-Spiel.
+
+#### D4. Integration, Einstellungen und Abnahme
+
+- [ ] WPF: DRG-Einstellungen (Modus- und Lock-Taste, Radius, Verweildauer,
+  maximale Drehgeschwindigkeit, Nachführen an/aus) mit Validierung und
+  Konfliktprüfung gegen bestehende Hotkeys.
+- [ ] Mod-Build und Installation in `mod/DrgGazeBridge/README.md`
+  dokumentieren; Root-README um das Profil ergänzen.
+- [ ] Architekturdiagramm und Abschnitt 3 auf den Ist-Stand bringen; Erledigtes
+  in den Status übernehmen.
+- [ ] Optional: Treffer-Labels aus DRG im Replay für die Driftmodelle aus
+  Strang 2, Schritt 4 nutzen (Lock-bestätigte Treffer als Residuum-Quelle).
+- [ ] Gesamt-Praxistest beider Profile nacheinander: StS2 unverändert, DRG
+  mit Modus, Lock und Freigaben.
+
+**Ergebnis:** zwei abgenommene Spielprofile; der DRG-Aim-Lock ist bedienbar,
+dokumentiert und reproduzierbar baubar.
+
+### 3.2 Bedienkonzept
+
+1. Game Bridge mit dem Profil „Deep Rock Galactic“ starten; DRG im Solo-Spiel.
+2. Die **Modus-Taste** (Profil-Hotkey) schaltet den Aim-Lock-Modus ein; das
+   Overlay zeigt den Modus dezent an.
+3. Im Modus wird der Gegner hervorgehoben, auf den der Blick zielt
+   (Winkelradius und kurzes Verweilen).
+4. Lock-Auslösung (Profil-Einstellung, Standard aus D2 ableiten):
+   **automatisch** nach dem Verweilen oder **auf Tastendruck** (Lock-Taste).
+5. Die Mod dreht das Fadenkreuz den restlichen Weg bis auf den Zielpunkt und
+   führt optional nach, solange die Lock-Taste gehalten wird.
+6. Eigene Mausbewegung, erneute Modus-Taste oder Fokusverlust geben sofort frei.
+
+### 3.3 Architektur
+
+```mermaid
+flowchart TD
+    Beam["Beam SDK"] --> Session["TrackingSession<br/>Rohblick"]
+    DRG["Deep Rock Galactic<br/>+ DrgGazeBridge (UE4SS)"] -->|"UDP 47322: drg_frame, drg_event"| Bridge["GameBridge<br/>(generisch)"]
+    Bridge --> Profile["DrgProfile<br/>Parser, Prozess, Hotkeys"]
+    Session --> Select["DrgTargetSelector<br/>Winkelabstand, Verweilen"]
+    Profile --> Select
+    Select --> Lock["AimLockController<br/>Zustandsautomat, Sperren"]
+    Lock -->|"UDP 47323: lock, release, heartbeat"| DRG
+    Lock --> Overlay["Overlay<br/>Favorit, Modus"]
+    Bridge --> Recorder["GazeRecorder"]
+```
+
+Geplante Dateien in Heimdall (Namen vorläufig):
+
+| Bereich | Dateien |
+|---|---|
+| Profil-Abstraktion | `src/GameBridge/Profiles/IGameProfile.cs`, `GameProfileRegistry.cs` |
+| StS2 (verschoben, unverändert) | `src/GameBridge/Profiles/Sts2/` – Snapshot/Click-Records, `GameAim`, Prozessname |
+| DRG | `src/GameBridge/Profiles/Drg/DrgMessages.cs`, `DrgProfile.cs`, `DrgCommandSender.cs` |
+| Logik ohne UI | `src/Targeting/AngularTargeting.cs`, `PursuitDwell.cs`, `AimLockStateMachine.cs` |
+| Tests | `tests/DrgMessageTests.cs`, `AngularTargetingTests.cs`, `AimLockStateMachineTests.cs` |
+
+### 3.4 Profil-Abstraktion
+
+`IGameProfile` bündelt, was heute verstreut fest verdrahtet ist: den
+Prozessnamen für die Vordergrundprüfung (`GameBridgeRuntime`), Empfangsport
+und optional Rückkanal-Port, Parser/Validierung je Nachrichtenart, die Art der
+Interaktion (`UiClickSelection` für StS2, `AimLock` für DRG), den Hotkey-Satz
+mit Konfliktprüfung und die Overlay-Fabrik. Gemeinsam bleiben UDP-Empfang mit
+Zählern und Fehlern, Frische-, Fokus- und Aufnahmesperren, native Overlays,
+message-only-Hotkey-Fenster und Recorder. Ein Profilwechsel ist nur bei
+gestoppter Bridge erlaubt.
+
+### 3.5 Protokoll (Entwurf, JSON über UDP localhost)
+
+Getrennte Ports vermeiden Kollisionen, falls beide Mods installiert sind:
+StS2 47321 (bestehend), DRG Mod → App **47322**, App → Mod **47323**.
+Alle DRG-Nachrichten tragen `"v":1`. Koordinaten sind Bildschirm-Pixel
+(Fensterposition und DPI wie bei StS2 umgerechnet), Winkel sind Grad.
+
+```jsonc
+// Mod → App, ca. 60 Hz
+{"k":"drg_frame","v":1,"seq":1234,
+ "win":{"x":0,"y":0,"w":2560,"h":1440,"scale":1.0},
+ "cam":{"pos":[x,y,z],"rot":[pitch,yaw,roll],"fov":90.0},
+ "session":{"mode":"solo","in_mission":true},
+ "enemies":[{"id":"e_4711","cls":"Glyphid_Grunt","alive":true,"los":true,"dist":1830.0,
+             "aim":[1402.5,688.1],"rect":[1360,640,90,110]}]}
+
+// Mod → App, bei Ereignis
+{"k":"drg_event","v":1,"seq":1240,"type":"hit","target_id":"e_4711"}   // shot | hit | kill | mission_start | mission_end
+
+// App → Mod
+{"k":"lock","v":1,"seq":88,"target_id":"e_4711","max_deg_s":360,"tol_deg":0.5,"follow":true}
+{"k":"release","v":1,"seq":89,"reason":"user_mouse"}
+{"k":"heartbeat","v":1,"seq":90}   // ca. 10 Hz; ohne Heartbeat > 250 ms gibt die Mod frei
+```
+
+Grenzen wie bei StS2: höchstens 1000 Gegner pro Frame (praktisch nur die
+nächsten N mit Sichtlinie), Paket ≤ 64 KiB; ungültige Nachrichten werden
+gezählt und verworfen. `aim` ist der projizierte Zielpunkt (z. B. Körpermitte,
+Kopf als spätere Option), `rect` die projizierte Bounding-Box.
+
+### 3.6 Zielwahl und Aim-Lock
+
+**Winkelabstand:** Aus Blickpunkt `g`, Viewport-Mitte `c`, Breite `w` und
+horizontalem FOV ergibt sich die Blickrichtung
+`θx = atan((gx − cx) / (w/2) · tan(FOV/2))` (vertikal analog mit dem
+Seitenverhältnis). Der Abstand zu einem Gegner ist der Winkel zwischen
+Blickstrahl und Richtung zum Zielpunkt, abzüglich der halben Winkelgröße
+der Bounding-Box. Startradius ca. 3–5°; der endgültige Wert kommt aus D2.
+
+**Verweilen statt Fixation:** Ein Kandidat gilt als gewählt, wenn der Blick
+über ein Fenster (Start ca. 120–200 ms) überwiegend innerhalb des Radius
+dieses Gegners liegt, unabhängig davon, ob Gegner oder Kamera sich bewegen.
+Hysterese: Das aktuelle Ziel wird erst gewechselt, wenn ein anderer
+Kandidat deutlich näher ist.
+
+**Zustandsautomat** (`AimLockStateMachine`, rein und testbar):
+`Aus → Bereit → Kandidat → Lock (Drehen) → Halten (Nachführen) → Freigabe → Bereit`.
+Übergänge in die Freigabe: Mausbewegung des Nutzers über Schwelle (aus dem
+Raw-Delta der Mod oder einer `GetCursorPos`-Differenz), Ziel tot oder ohne
+Sichtlinie, Blick länger als ca. 300 ms außerhalb des Radius, Modus aus,
+Fokusverlust, `drg_frame` älter als ca. 150 ms, maximale Lock-Dauer
+überschritten, Aufnahme aktiv.
+
+**Drehung in der Mod:** pro Frame die Soll-Rotation zum Zielpunkt aus Kamera-
+und Gegnerposition berechnen, den Schritt auf `max_deg_s · dt` begrenzen, nahe
+dem Ziel weich abbremsen und bei `tol_deg` in „Halten“ wechseln. Das ist
+präziser als eine Mausinjektion durch Heimdall, weil die Mod Kamera und Ziel
+im selben Frame kennt. Fallback (nur falls D0 dagegen spricht): relative
+`SendInput`-Bewegung mit gemessener Sensitivität und Regelkreis über die
+`aim`-Positionen aus `drg_frame`.
+
+### 3.7 Mod `mod/DrgGazeBridge/` (UE4SS, C++)
+
+- **Technik:** UE4SS-C++-Mod (DLL im UE4SS-Mods-Ordner), gebaut mit MSVC
+  gegen die UE4SS-Header; nicht Teil von `dotnet build`. Lua-Mods von UE4SS
+  bieten ohne Zusatzbibliothek keine Sockets und scheiden für die Bridge aus.
+- **Hooks (zu prüfen in D0):** Tick des lokalen `PlayerController` bzw.
+  `PlayerCameraManager` für Kamera und Rotation; Gegner über ihre
+  Basisklasse und Health-Komponente sammeln; Sichtlinie per Line Trace;
+  Projektion mit `ProjectWorldLocationToScreen`; Schuss, Treffer und Kill über
+  Waffen- bzw. Schadensereignisse.
+- **Threading:** Spieldaten auf dem Game-Thread erfassen; Senden und
+  Empfangen in einem eigenen Thread mit begrenzter Queue (wie die
+  StS2-Mod mit `Channel`). Lock-Befehle werden im nächsten Tick angewandt.
+- **Selbstschutz:** Beim Start die Klassen prüfen; bei Abweichung nur einen
+  Heartbeat mit Fehlerstatus senden. Lock nur im Sitzungsmodus Solo/privat,
+  sonst `lock` ablehnen und als Fehler melden.
+
+### 3.8 Sicherheit und Fairness
+
+- Der Aim-Lock ist Opt-in: Profil wählen, Bridge starten, Modus einschalten.
+- Keine Nutzung auf Vanilla-Servern oder in öffentlichen Lobbys; die Mod
+  erzwingt das zusätzlich.
+- Bestehende Sperren gelten weiter: Tracking-Frische, Fokus, Pause,
+  passive Aufnahme. Ein Fehler beendet den Lock, nie umgekehrt.
+- Physische Maus und Tastatur haben immer Vorrang.
+
+### 3.9 Offene Entscheidungen
+
+- Lock-Auslösung standardmäßig automatisch oder per Taste (Daten aus D2).
+- Zielpunkt Körpermitte oder Kopf, gegebenenfalls pro Gegnerklasse.
+- Ob Treffer-Labels aus DRG in die Driftmodelle aus Strang 2 einfließen.
+- Ob die Mod-Rotation in D0 trägt oder der `SendInput`-Fallback nötig wird.
+
+## 4. Risiken
+
+- **StS2-Mod-API ändert sich:** Early Access; Teile der Community-Mods
+  verlangen den Beta-Branch. Details (Node-Klassen, Hooks für Klick-Events)
+  gegen den dekompilierten Code prüfen (GDRETools auf `sts2.pck`).
+- **Erfolge:** Laut einer Community-Wiki-Seite werden in StS2 mit Mods keine
+  Erfolge freigeschaltet. Nicht selbst geprüft.
+- **Head Pose:** Die Stabilität der Head-Pose-Daten ist offen; davon hängt
+  Head Compass ab.
+- **Label-Rauschen:** Klicks ohne vorherigen Blick (Gewohnheit, Hotkeys)
+  verfälschen das Lernen. Qualitäts-Gate und Ranker-Merkmale sollen das
+  abfangen.
+- **Mehrere Monitore / Layoutwechsel:** zunächst nicht unterstützt.
+- **Online-Anti-Cheat:** Für Spiele mit Anti-Cheat ist Bildschirmanalyse mit
+  Eingabe-Injektion riskant. Für StS2 (Singleplayer, manueller Klick) nicht
+  relevant; für DRG siehe die nächsten Punkte.
+- **DRG – Fairness und Mod-Regeln:** Offizielle DRG-Mods sind in
+  Sandbox/Approved/Verified eingeteilt. Sandbox-Mods laufen nur mit
+  Modded-Save und nicht auf Vanilla-Servern. Eine UE4SS-Mod mit Aim-Lock ist
+  mindestens wie eine Sandbox-Mod zu behandeln und nur solo bzw. privat zu
+  nutzen. Ob DRG UE4SS-Mods technisch erkennt, ist nicht geprüft.
+- **DRG – Spiel-Updates:** Klassen-, Funktions- und Offset-Namen können sich
+  mit Updates ändern. Die Mod prüft beim Start die erwarteten Klassen und
+  meldet sich andernfalls ab, statt fehlerhafte Daten zu senden.
+- **DRG – Blick bei Bewegtzielen:** Webcam-Gaze ist auf Distanz ungenauer als
+  die Gegnergröße, und der I-DT-Detektor erkennt Smooth Pursuit nicht als
+  Fixation. Deshalb Winkelradius und zielverankertes Verweilen (D2) statt
+  Pixel-Fixationen.
+- **DRG – Kontrollverlust:** Ein Lock darf den Spieler nie gegen seinen Willen
+  festhalten. Jede eigene Mausbewegung über Schwellwert, Modus aus,
+  Fokusverlust oder fehlender Heartbeat beendet ihn sofort.
+
+## 5. Quellen
+
+- Slay the Spire II Modding (ModSmith): https://cpimhoff.github.io/Sts2-ModSmith/docs/setup/manual.html
+- Dekompilieren von StS2: https://cpimhoff.github.io/Sts2-ModSmith/docs/setup/decompile.html
+- BayesGaze (Bayessche Zielwahl): https://dumas.ccsd.cnrs.fr/INRIA/hal-03288767
+- RE-UE4SS (Unreal-Scripting-System, C++- und Lua-Mods): https://github.com/UE4SS-RE/RE-UE4SS
+- DRG-Modding-Dokumentation der Community: https://drg-modding.github.io/docs/guides/basic-modding-guide.html
+- DRG Modding Support FAQ (Sandbox/Approved/Verified): https://www.deeprockgalactic.com/modding-support-faq
