@@ -243,27 +243,45 @@ des Fadenkreuzes bis auf den Gegner.
 
 **Reihenfolge:** D0 und P1 sind unabhängig und dürfen parallel laufen, danach
 D1 → D2 → D3 → D4. D1 und D2 sind passiv; erst D3 bewegt das Fadenkreuz.
-Klassennamen und Engine-Details zu DRG sind **Annahmen bis zur Prüfung in D0**.
+Klassennamen und Engine-Details zu DRG sind seit dem Header-Dump in D0
+(2026-12-22) **geprüft** (Tabelle in 3.7); Funktionsverhalten wie Rotation und
+Sitzungserkennung ist noch zu testen.
 
 ### 3.1 Etappen
 
 #### D0. Machbarkeit und Rahmen (Spike)
 
-- [ ] Fairness- und Nutzungsrahmen festlegen: Aim-Lock nur im Solo-Spiel
-  bzw. in privaten Sitzungen mit Modded-Save; nie auf Vanilla-Servern oder in
-  öffentlichen Lobbys. Ergebnis in 3.8 und in der
-  [Lizenzanalyse](./LIZENZ_ANALYSE.md) dokumentieren.
-- [ ] UE4SS für DRG installieren; Engine-Version und UE4SS-Kompatibilität
-  am aktuellen Spielstand prüfen.
-- [ ] Mit dem UE4SS-Header-/Objekt-Dump die tatsächlichen Klassen für
+- [x] Fairness- und Nutzungsrahmen festlegen (2026-12-22): Aim-Lock im
+  Solo-Spiel **und in Multiplayer-Lobbys mit Freunden** (als Host oder
+  Client); nicht in öffentlichen Lobbys mit Fremden. Begründung: gespielt wird
+  nur mit Freunden, die Bescheid wissen. Festgehalten in 3.8.
+  - [ ] Noch offen: Ergebnis in der [Lizenzanalyse](./LIZENZ_ANALYSE.md)
+    nachtragen.
+- [x] UE4SS für DRG installieren; Engine-Version und UE4SS-Kompatibilität
+  am aktuellen Spielstand prüfen (2026-12-22).
+  - [x] UE4SS v4.0.0 (stabil, 2026-11-12) installiert nach
+    `FSD/Binaries/Win64/` (`dwmapi.dll` + `ue4ss/`). Für den Spike:
+    GUI-Konsole an, `CheatManagerEnablerMod` aus.
+  - [x] Erster Spielstart: UE4SS lädt, erkennt **UE 4.27** (Shipping),
+    findet alle Kern-Hooks (`ProcessEvent`, `GameEngine::Tick`,
+    `AActor::Tick`/`BeginPlay`); HashTables-Selbsttest bestanden. Solo-Mission
+    läuft stabil. Einzige Warnung: `ConsoleManagerSingleton` nicht eindeutig
+    (betrifft nur UE4SS-Konsolenbefehle, nicht die Mod). Der Fehler
+    `[OVRPlugin] LibOVRRT` stammt vom VR-Plugin des Spiels und ist harmlos.
+  - [ ] Gegenprobe in einer Lobby mit Freunden.
+- [x] Mit dem UE4SS-Header-/Objekt-Dump die tatsächlichen Klassen für
   Gegner, Lebenszustand/Health, Spielercharakter, `PlayerController`,
-  Kamera (`PlayerCameraManager`, FOV) und Sitzungsstatus (Solo/Host/Client)
-  ermitteln. Annahmen in 3.7 durch geprüfte Namen ersetzen.
+  Kamera (`PlayerCameraManager`, FOV) und Sitzungsstatus (Solo/Host/Client,
+  Lobby-Sichtbarkeit öffentlich/Freunde/privat) ermitteln. Annahmen in 3.7
+  durch geprüfte Namen ersetzen (2026-12-22, Ergebnis in 3.7; offen bleibt
+  die Lobby-Sichtbarkeit als Client).
 - [ ] Minimal-Mod in `mod/DrgGazeBridge/`: Heartbeat per UDP an Heimdall;
   Heimdall zeigt „DRG verbunden“ (ein Testempfänger genügt).
 - [ ] Spike Aim-Pfad: im Solo-Spiel testweise die Control Rotation aus der
   Mod um einen festen Winkel drehen **und** alternativ relative
-  `SendInput`-Mausbewegung messen. Entscheidung (Empfehlung: Mod-seitige
+  `SendInput`-Mausbewegung messen. Zusätzlich als Client in einer
+  Freundes-Lobby prüfen, ob die Mod-Rotation dort sauber repliziert (kein
+  Zurückspringen durch den Server). Entscheidung (Empfehlung: Mod-seitige
   Rotation, siehe 3.6) mit Messwerten festhalten.
 
 **Ergebnis:** begründete Entscheidung für Mod-Technik und Aim-Pfad, geprüfte
@@ -353,7 +371,7 @@ begründet, nicht geraten.
   tot oder ohne Sichtlinie, Blick verlässt das Ziel, Modus aus, Fokusverlust,
   veralteten Daten, Timeout oder fehlendem Heartbeat.
 - [ ] Sicherheitssperren auf beiden Seiten: Die Mod verweigert den Lock
-  außerhalb einer Solo- oder privaten Sitzung und stoppt ohne Heartbeat
+  in öffentlichen Lobbys (erlaubt: solo, Freundes- oder private Lobby) und stoppt ohne Heartbeat
   sofort. Heimdall sperrt den Lock während einer passiven Aufnahme (wie
   Zielklicks bei StS2) und bei pausiertem Tracking.
 - [ ] Optionaler Fallback, falls die Mod-Rotation in D0 scheitert:
@@ -361,9 +379,10 @@ begründet, nicht geraten.
   gemessener Sensitivität.
 - [ ] Praxistest im Solo-Spiel: Lock-Erfolgsquote, Zeit bis zum Lock,
   Fehl-Locks und Abbrüche durch Nutzereingabe messen und dokumentieren.
+  Danach Gegenprobe in einer Lobby mit Freunden (als Host und als Client).
 
 **Ergebnis:** funktionsfähiger, jederzeit übersteuerbarer Aim-Lock im
-Solo-Spiel.
+Solo-Spiel und in Lobbys mit Freunden.
 
 #### D4. Integration, Einstellungen und Abnahme
 
@@ -384,7 +403,8 @@ dokumentiert und reproduzierbar baubar.
 
 ### 3.2 Bedienkonzept
 
-1. Game Bridge mit dem Profil „Deep Rock Galactic“ starten; DRG im Solo-Spiel.
+1. Game Bridge mit dem Profil „Deep Rock Galactic“ starten; DRG solo oder in
+   einer Lobby mit Freunden.
 2. Die **Modus-Taste** (Profil-Hotkey) schaltet den Aim-Lock-Modus ein; das
    Overlay zeigt den Modus dezent an.
 3. Im Modus wird der Gegner hervorgehoben, auf den der Blick zielt
@@ -444,7 +464,7 @@ Alle DRG-Nachrichten tragen `"v":1`. Koordinaten sind Bildschirm-Pixel
  "win":{"x":0,"y":0,"w":2560,"h":1440,"scale":1.0},
  "cam":{"pos":[x,y,z],"rot":[pitch,yaw,roll],"fov":90.0},
  "session":{"mode":"solo","in_mission":true},
- "enemies":[{"id":"e_4711","cls":"Glyphid_Grunt","alive":true,"los":true,"dist":1830.0,
+ "enemies":[{"id":"e_4711","cls":"ENE_Spider_Grunt_Normal_C","alive":true,"los":true,"dist":1830.0,
              "aim":[1402.5,688.1],"rect":[1360,640,90,110]}]}
 
 // Mod → App, bei Ereignis
@@ -497,23 +517,44 @@ im selben Frame kennt. Fallback (nur falls D0 dagegen spricht): relative
 - **Technik:** UE4SS-C++-Mod (DLL im UE4SS-Mods-Ordner), gebaut mit MSVC
   gegen die UE4SS-Header; nicht Teil von `dotnet build`. Lua-Mods von UE4SS
   bieten ohne Zusatzbibliothek keine Sockets und scheiden für die Bridge aus.
-- **Hooks (zu prüfen in D0):** Tick des lokalen `PlayerController` bzw.
-  `PlayerCameraManager` für Kamera und Rotation; Gegner über ihre
-  Basisklasse und Health-Komponente sammeln; Sichtlinie per Line Trace;
-  Projektion mit `ProjectWorldLocationToScreen`; Schuss, Treffer und Kill über
-  Waffen- bzw. Schadensereignisse.
+- **Geprüfte Klassen (D0, Header-Dump 2026-12-22, UE 4.27, `FSD.hpp`):**
+
+  | Zweck | Klasse / Member | Bemerkung |
+  |---|---|---|
+  | Gegner, laufend | `AEnemyDeepPathfinderCharacter` (→ `ADeepPathfinderCharacter` → `AFSDPawn`) | Glyphiden: `ASpiderEnemy`, Blueprints `ENE_Spider_*_C` (z. B. `ENE_Spider_Grunt_Normal_C`, `_Swarmer`/`_Spawn`, `_Tank_Normal`, `_Spitter`, `_Exploding`); Health in `HealthComponent` |
+  | Gegner, stationär/sonstige | `AEnemyPawn` (→ `AFSDPawn`) | z. B. `ACaveLeech`, `AShootingPlant`, `AFacilityTurret`; Health in `Health`, `CenterMassSocketName` als Zielpunkt |
+  | Gemeinsame Basis | `AFSDPawn` | `GetHealthComponent()`, `GetAttitude()` → `EPawnAttitude` (Friendly 0, Neutral 1, **Hostile 2**). Auch Bosco und MULE sind `AFSDPawn` – deshalb nach Attitude filtern, nicht nur nach Klasse |
+  | Health | `UEnemyHealthComponent` → `UHealthComponent` → `UHealthComponentBase` | `IsAlive()`, `IsDead()`, `GetHealth()`, `GetHealthPct()`; Delegates für Schaden/Treffer (`HitSig`, `DamageSig`) als Quelle für `hit`/`kill` |
+  | Spielercharakter | `APlayerCharacter` (Blueprint `BP_PlayerCharacter_C`) | |
+  | Controller | `AFSDPlayerController` (Blueprint `BP_NetworkPlayerController_C`) | Engine: `GetControlRotation()`, `SetControlRotation()`, `ProjectWorldLocationToScreen()`, `LineOfSightTo()` |
+  | Kamera | `AFSDPlayerCameraManager` (Blueprint `BP_FSDCameraManager_C`) | Engine: `GetCameraLocation()`, `GetCameraRotation()`, `GetFOVAngle()` |
+  | Sitzung | `UFSDGameInstance` | `SoloSession`, `FSDPrivateServer`, `FSDPassword`; `FSDCreateSession(..., bFriendsOnly)`; `IsSingleplayer()` in `UActorFunctionLibrary` |
+  | Spielzustand | `AFSDGameState` (Blueprint `BP_GameState_C`) | |
+
+  **Offen:** Ob sich die Lobby-Sichtbarkeit (Freunde/öffentlich) auch **als
+  Client** zuverlässig lesen lässt; `bFriendsOnly` ist nur Parameter beim
+  Erstellen. Bis dahin sperrt die Mod hart nur, was sicher erkennbar ist.
+- **Hooks:** Tick des lokalen `AFSDPlayerController` bzw.
+  `AFSDPlayerCameraManager` für Kamera und Rotation; Gegner als `AFSDPawn`
+  mit `GetAttitude() == Hostile` und `IsAlive()` sammeln; Sichtlinie per Line
+  Trace bzw. `LineOfSightTo`; Projektion mit `ProjectWorldLocationToScreen`;
+  Treffer und Kill über die Delegates der Health-Komponente.
 - **Threading:** Spieldaten auf dem Game-Thread erfassen; Senden und
   Empfangen in einem eigenen Thread mit begrenzter Queue (wie die
   StS2-Mod mit `Channel`). Lock-Befehle werden im nächsten Tick angewandt.
 - **Selbstschutz:** Beim Start die Klassen prüfen; bei Abweichung nur einen
-  Heartbeat mit Fehlerstatus senden. Lock nur im Sitzungsmodus Solo/privat,
-  sonst `lock` ablehnen und als Fehler melden.
+  Heartbeat mit Fehlerstatus senden. Lock nur solo oder in einer Freundes-
+  bzw. privaten Lobby (Host oder Client); in öffentlichen Lobbys `lock`
+  ablehnen und als Fehler melden.
 
 ### 3.8 Sicherheit und Fairness
 
 - Der Aim-Lock ist Opt-in: Profil wählen, Bridge starten, Modus einschalten.
-- Keine Nutzung auf Vanilla-Servern oder in öffentlichen Lobbys; die Mod
-  erzwingt das zusätzlich.
+- **Nutzungsrahmen (entschieden 2026-12-22):** erlaubt solo und in
+  Multiplayer-Lobbys mit Freunden, als Host oder Client. Gespielt wird nur mit
+  Freunden, die vom Aim-Lock wissen; damit ist niemand unfreiwillig betroffen.
+- Nicht in öffentlichen Lobbys mit Fremden; die Mod erzwingt das zusätzlich,
+  sofern sich die Lobby-Sichtbarkeit auslesen lässt (D0).
 - Bestehende Sperren gelten weiter: Tracking-Frische, Fokus, Pause,
   passive Aufnahme. Ein Fehler beendet den Lock, nie umgekehrt.
 - Physische Maus und Tastatur haben immer Vorrang.
@@ -543,9 +584,10 @@ im selben Frame kennt. Fallback (nur falls D0 dagegen spricht): relative
   relevant; für DRG siehe die nächsten Punkte.
 - **DRG – Fairness und Mod-Regeln:** Offizielle DRG-Mods sind in
   Sandbox/Approved/Verified eingeteilt. Sandbox-Mods laufen nur mit
-  Modded-Save und nicht auf Vanilla-Servern. Eine UE4SS-Mod mit Aim-Lock ist
-  mindestens wie eine Sandbox-Mod zu behandeln und nur solo bzw. privat zu
-  nutzen. Ob DRG UE4SS-Mods technisch erkennt, ist nicht geprüft.
+  Modded-Save und nicht auf Vanilla-Servern. Eine UE4SS-Mod läuft außerhalb
+  dieses Systems und ist für andere Spieler unsichtbar. Rahmen: solo und mit
+  Freunden, nicht öffentlich (3.8). Ob DRG UE4SS-Mods technisch erkennt, ist
+  nicht geprüft.
 - **DRG – Spiel-Updates:** Klassen-, Funktions- und Offset-Namen können sich
   mit Updates ändern. Die Mod prüft beim Start die erwarteten Klassen und
   meldet sich andernfalls ab, statt fehlerhafte Daten zu senden.
