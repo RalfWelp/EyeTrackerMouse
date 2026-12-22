@@ -255,8 +255,8 @@ Sitzungserkennung ist noch zu testen.
   Solo-Spiel **und in Multiplayer-Lobbys mit Freunden** (als Host oder
   Client); nicht in öffentlichen Lobbys mit Fremden. Begründung: gespielt wird
   nur mit Freunden, die Bescheid wissen. Festgehalten in 3.8.
-  - [ ] Noch offen: Ergebnis in der [Lizenzanalyse](./LIZENZ_ANALYSE.md)
-    nachtragen.
+  - [x] Ergebnis in der [Lizenzanalyse](./LIZENZ_ANALYSE.md) nachgetragen,
+    zusammen mit den Lizenzen von UE4SS und `UEPseudo`.
 - [x] UE4SS für DRG installieren; Engine-Version und UE4SS-Kompatibilität
   am aktuellen Spielstand prüfen (2026-12-22).
   - [x] UE4SS v4.0.0 (stabil, 2026-11-12) installiert nach
