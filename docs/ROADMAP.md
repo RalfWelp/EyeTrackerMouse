@@ -268,7 +268,8 @@ Sitzungserkennung ist noch zu testen.
     läuft stabil. Einzige Warnung: `ConsoleManagerSingleton` nicht eindeutig
     (betrifft nur UE4SS-Konsolenbefehle, nicht die Mod). Der Fehler
     `[OVRPlugin] LibOVRRT` stammt vom VR-Plugin des Spiels und ist harmlos.
-  - [ ] Gegenprobe in einer Lobby mit Freunden.
+  - [x] Gegenprobe in einer Lobby mit Freunden: UE4SS und Mod laufen dort
+    (2026-12-22).
 - [x] Mit dem UE4SS-Header-/Objekt-Dump die tatsächlichen Klassen für
   Gegner, Lebenszustand/Health, Spielercharakter, `PlayerController`,
   Kamera (`PlayerCameraManager`, FOV) und Sitzungsstatus (Solo/Host/Client,
@@ -281,12 +282,38 @@ Sitzungserkennung ist noch zu testen.
   sendet `drg_heartbeat` alle 500 ms an 127.0.0.1:47322; nach ca. 6 s meldet
   sie `"unreal":true`. Empfang mit `tools/listen-heartbeat.ps1` geprüft.
   Build und Installation: `mod/DrgGazeBridge/README.md`.
-- [ ] Spike Aim-Pfad: im Solo-Spiel testweise die Control Rotation aus der
+- [x] Spike Aim-Pfad: im Solo-Spiel testweise die Control Rotation aus der
   Mod um einen festen Winkel drehen **und** alternativ relative
   `SendInput`-Mausbewegung messen. Zusätzlich als Client in einer
   Freundes-Lobby prüfen, ob die Mod-Rotation dort sauber repliziert (kein
   Zurückspringen durch den Server). Entscheidung (Empfehlung: Mod-seitige
   Rotation, siehe 3.6) mit Messwerten festhalten.
+  - [x] Solo-Messung im Space Rig (2026-12-22, Mod 0.2.0,
+    `tools/aim-spike.ps1`):
+    - **SendInput:** linear, **0,18505 °/Count** bei der aktuellen
+      Spiel-Sensitivität (16 saubere Messungen mit 100–400 Counts, Streuung
+      < 0,001 %); Reaktion nach 3,6–11,3 ms (Mittel 7,6 ms, etwa ein
+      Frame). Die Messungen mit 25/50 Counts am Anfang waren durch
+      Mausbewegung beim Fokuswechsel verfälscht und sind verworfen.
+    - **Mod-Rotation** (`SetControlRotation` per `ProcessEvent` im
+      Engine-Tick): F7-Sprünge um 10° sitzen exakt und halten (das nächste
+      Ereignis startet genau beim Zielwinkel, kein Zurückspringen). F8 dreht
+      45° mit max. 180°/s und Abbremsen in **361–417 ms** (typisch 392 ms),
+      Restfehler ca. 0,01°.
+    - Subjektiv (Spieler): die weiche Drehung (F8) fühlt sich besser an als
+      der Sprung (F7). D3 setzt deshalb auf begrenzte Winkelgeschwindigkeit
+      mit Abbremsen, nicht auf Sprünge.
+    - `ControlRotation.Yaw` ist nicht normiert (Werte über 180° kommen
+      vor); die Mod rechnet Winkel immer normiert.
+  - **Entscheidung:** Mod-seitige Rotation ist der Aim-Pfad. Sie ist
+    unabhängig von Sensitivität und Mausbeschleunigung, kennt Kamera und
+    Ziel im selben Frame und hat sich solo als exakt erwiesen. SendInput
+    bleibt als belegter Fallback (linear, eine Frame Latenz, braucht aber
+    die gemessene °/Count-Kalibrierung, die sich mit der Sensitivität
+    ändert).
+  - [x] Gegenprobe in einer Lobby mit Freunden (2026-12-22): F8 funktioniert
+    dort laut Spieler wie solo, ohne Zurückspringen. Rückmeldung aus dem
+    Spiel, keine Messung mit `aim-spike.ps1`.
 
 **Ergebnis:** begründete Entscheidung für Mod-Technik und Aim-Pfad, geprüfte
 Klassenliste, Heartbeat-Verbindung, dokumentierter Nutzungsrahmen.
@@ -568,7 +595,6 @@ im selben Frame kennt. Fallback (nur falls D0 dagegen spricht): relative
 - Lock-Auslösung standardmäßig automatisch oder per Taste (Daten aus D2).
 - Zielpunkt Körpermitte oder Kopf, gegebenenfalls pro Gegnerklasse.
 - Ob Treffer-Labels aus DRG in die Driftmodelle aus Strang 2 einfließen.
-- Ob die Mod-Rotation in D0 trägt oder der `SendInput`-Fallback nötig wird.
 
 ## 4. Risiken
 

@@ -6,14 +6,23 @@ technical design are in section 3 of [docs/ROADMAP.md](../../docs/ROADMAP.md).
 
 ## Status
 
-Stage D0: the mod only sends a heartbeat to Heimdall every 500 ms over UDP
-localhost (port 47322):
+Stage D0 (version 0.2.0). The mod sends to Heimdall over UDP localhost
+(port 47322):
 
-```json
-{"k":"drg_heartbeat","v":1,"seq":42,"mod":"0.1.0","unreal":true}
+```jsonc
+// every 500 ms; unreal: Unreal initialized, pc: local PlayerController found
+{"k":"drg_heartbeat","v":1,"seq":42,"mod":"0.2.0","unreal":true,"pc":true}
+// every frame while a local PlayerController exists (aim-path spike)
+{"k":"drg_rot","v":1,"seq":43,"t_us":600869677962,"dt":0.00694,"pitch":-3.1,"yaw":83.68}
+// on F7 / F8 (spike rotations)
+{"k":"drg_spike","v":1,"seq":44,"t_us":600869677962,"event":"step","from_yaw":83.68,"to_yaw":93.68}
 ```
 
-`unreal` turns `true` once UE4SS reports that Unreal is initialized.
+`t_us` is QueryPerformanceCounter time in microseconds, the same clock the
+test tools use.
+
+Spike hotkeys (in game): **F7** turns the view 10° right in one step, **F8**
+turns it 45° right at most 180°/s, easing out near the target.
 
 Planned next: `drg_frame` / `drg_event` (camera, session, enemies on screen)
 and the return channel `lock` / `release` / `heartbeat` on port 47323. The
@@ -27,6 +36,7 @@ verified DRG class names are in section 3.7 of the roadmap.
 | `src/` | Mod source (`dllmain.cpp`) |
 | `build.ps1` | Build and optional install into the game |
 | `tools/listen-heartbeat.ps1` | Test receiver for the heartbeat |
+| `tools/aim-spike.ps1` | Aim-path spike: SendInput vs. mod rotation, measured on `drg_rot` |
 | `RE-UE4SS/` | UE4SS source clone, **not in git** |
 | `build/` | Build output, **not in git** |
 
