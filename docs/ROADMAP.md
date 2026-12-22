@@ -275,8 +275,12 @@ Sitzungserkennung ist noch zu testen.
   Lobby-Sichtbarkeit öffentlich/Freunde/privat) ermitteln. Annahmen in 3.7
   durch geprüfte Namen ersetzen (2026-12-22, Ergebnis in 3.7; offen bleibt
   die Lobby-Sichtbarkeit als Client).
-- [ ] Minimal-Mod in `mod/DrgGazeBridge/`: Heartbeat per UDP an Heimdall;
-  Heimdall zeigt „DRG verbunden“ (ein Testempfänger genügt).
+- [x] Minimal-Mod in `mod/DrgGazeBridge/`: Heartbeat per UDP an Heimdall;
+  Heimdall zeigt „DRG verbunden“ (ein Testempfänger genügt). Erledigt
+  2026-12-22: C++-Mod gegen RE-UE4SS v4.0.0 (CMake/Ninja, MSVC 14.44),
+  sendet `drg_heartbeat` alle 500 ms an 127.0.0.1:47322; nach ca. 6 s meldet
+  sie `"unreal":true`. Empfang mit `tools/listen-heartbeat.ps1` geprüft.
+  Build und Installation: `mod/DrgGazeBridge/README.md`.
 - [ ] Spike Aim-Pfad: im Solo-Spiel testweise die Control Rotation aus der
   Mod um einen festen Winkel drehen **und** alternativ relative
   `SendInput`-Mausbewegung messen. Zusätzlich als Client in einer
