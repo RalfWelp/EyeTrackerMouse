@@ -332,8 +332,22 @@ try {
         $overlayProfiles = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'ActiveOverlayProfile' ([System.Windows.Automation.ControlType]::ComboBox)
         if (-not $overlayProfiles.Current.IsEnabled) { throw 'Game Bridge overlay profile selection is unavailable.' }
         $profiles = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'GameProfile' ([System.Windows.Automation.ControlType]::ComboBox)
+        # The selected profile is user state (settings.json); the test only reads it.
+        $knownProfiles = @('Slay the Spire 2', 'Deep Rock Galactic')
+        $expand = $profiles.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+        $expand.Expand()
+        Start-Sleep -Milliseconds 300
+        $profileItems = @($profiles.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+                [System.Windows.Automation.ControlType]::ListItem)) | ForEach-Object { $_.Current.Name })
+        $expand.Collapse()
+        if (($profileItems -join '|') -ne ($knownProfiles -join '|')) { throw "Game profiles listed: $($profileItems -join ', ')." }
         $selection = $profiles.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
-        if ($selection.Count -ne 1 -or $selection[0].Current.Name -ne 'Slay the Spire 2') { throw 'Supported game profile is not selected.' }
+        if ($selection.Count -ne 1 -or $selection[0].Current.Name -notin $knownProfiles) { throw 'No game profile is selected.' }
+        $selectedProfile = $selection[0].Current.Name
+        $profileDescription = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'GameProfileMessage' ([System.Windows.Automation.ControlType]::Text)
+        if ([string]::IsNullOrWhiteSpace($profileDescription.Current.Name)) { throw 'The selected game profile has no description.' }
         $addProfile = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'AddGameProfileButton' ([System.Windows.Automation.ControlType]::Button)
         $deleteProfile = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'DeleteGameProfileButton' ([System.Windows.Automation.ControlType]::Button)
         if ($profiles.Current.BoundingRectangle.Right -gt $addProfile.Current.BoundingRectangle.Left -or
@@ -347,7 +361,7 @@ try {
             if ($profileMessage.Current.Name -notlike "$($action[1])*not implemented*") { throw 'Profile preview did not explain that it is unavailable.' }
         }
         $selection = $profiles.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
-        if ($selection.Count -ne 1 -or $selection[0].Current.Name -ne 'Slay the Spire 2') { throw 'Profile preview changed the selected game.' }
+        if ($selection.Count -ne 1 -or $selection[0].Current.Name -ne $selectedProfile) { throw 'Profile preview changed the selected game.' }
         $diagnostics = Find-Control $root ([System.Windows.Automation.AutomationElement]::AutomationIdProperty) 'DiagnosticsButton' ([System.Windows.Automation.ControlType]::Button)
         if ($diagnostics.Current.Name -ne 'Show element list') { throw 'Game list did not start hidden.' }
         $diagnostics.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()

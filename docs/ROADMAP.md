@@ -357,13 +357,19 @@ Reiner Umbau in Heimdall, **ohne Verhaltensänderung für StS2**.
   mit klarer Meldung (`UnsupportedGameProfileException`; das Replay-Tool
   überspringt solche Dateien mit Hinweis, Altdateien ohne Profil gelten als
   StS2).
-- [ ] Alle bestehenden Game-Bridge-, Hotkey- und Recorder-Tests grün;
+- [x] Alle bestehenden Game-Bridge-, Hotkey- und Recorder-Tests grün;
   Praxistest StS2 unverändert. [Architekturdiagramm](./diagramme/ARCHITEKTUR.md)
   um Profile ergänzen.
   - [x] Testlauf 2026-12-22: 276 Tests grün (vorher 249, 27 neu in
     `tests/GameProfileTests.cs` und `tests/Program.cs`), WPF-Integrationstest
     grün, App und Replay-Tool bauen. Architekturdiagramm ergänzt.
-  - [ ] UI-Smoke-Test `tests/wpf_shell_smoke.ps1` und Praxistest StS2.
+  - [x] UI-Smoke-Test `tests/wpf_shell_smoke.ps1` grün (2026-12-23). Der
+    Test prüft jetzt die Profilliste und liest die Auswahl nur (sie ist
+    Nutzerzustand). Dabei gefunden und behoben: Absturz beim Beenden ohne
+    aktive Aufnahme (`Close()` innerhalb des Closing-Events; seit der
+    WPF-Migration, nicht durch P1).
+  - [x] Praxistest StS2 (2026-12-23): Listener, Test-Overlay und
+    Blickauswahl funktionieren mit dem StS2-Profil wie vorher.
   - [x] Testlauf nach D1-Heimdall-Teil 2026-12-22: 298 Tests grün (22 neu für
     DRG-Parser, Bridge-Zustand, Aim-Lock-Sperre und Aufnahme), WPF-Integration
     grün, App und Replay-Tool bauen.

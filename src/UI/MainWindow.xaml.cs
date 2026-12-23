@@ -364,7 +364,9 @@ public partial class MainWindow : Window
         {
             trackingSession.StopInput();
             closingAfterShutdown = true;
-            Close();
+            // Without an active recording the stop completes synchronously, so this still runs
+            // inside the Closing event, where WPF forbids Close(). Close on the next dispatcher pass.
+            _ = Dispatcher.BeginInvoke(new Action(Close));
         }
     }
 
