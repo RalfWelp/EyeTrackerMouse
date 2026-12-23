@@ -11,7 +11,7 @@ internal static class GameBridgeRuntimeTests
 {
     public static void Run()
     {
-        using var controller = GameBridgeController.CreateWindows(() => new GameBridge(0));
+        using var controller = GameBridgeController.CreateWindows(_ => new GameBridge(0));
         using var hotkeys = new GameSelectionHotkeyWindow(controller.Selection);
         using var runtime = new GameBridgeRuntime(controller, hotkeys, new WindowsGameBridgeOverlayFactory());
         using var sender = new UdpClient();
@@ -82,7 +82,7 @@ internal static class GameBridgeRuntimeTests
             (_, id, _, _) => (registered.Add(id), 0),
             (_, id) => (registered.Remove(id), 0));
         long clockOffset = 0;
-        using var controller = new GameBridgeController(() => new GameBridge(0), shortcuts,
+        using var controller = new GameBridgeController(_ => new GameBridge(0), shortcuts,
             new FakeEnvironment(), () => Stopwatch.GetTimestamp() + clockOffset, Stopwatch.Frequency,
             (right, down) => { mouseEvents.Add((right, down)); return true; });
         using var hotkeys = new GameSelectionHotkeyWindow(controller.Selection);

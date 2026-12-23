@@ -37,7 +37,11 @@
     <Compile Include="..\src\Recording\RecorderState.cs" Link="RecorderState.cs" />
     <Compile Include="..\src\Recording\RecordingController.cs" Link="RecordingController.cs" />
     <Compile Include="..\src\GameBridge\GameBridge.cs" Link="GameBridge.cs" />
-    <Compile Include="..\src\GameBridge\GameGazeSelection.cs" Link="GameGazeSelection.cs" />
+    <Compile Include="..\src\GameBridge\Profiles\IGameProfile.cs" Link="IGameProfile.cs" />
+    <Compile Include="..\src\GameBridge\Profiles\Sts2\Sts2Profile.cs" Link="Sts2Profile.cs" />
+    <Compile Include="..\src\GameBridge\Profiles\Sts2\GameGazeSelection.cs" Link="GameGazeSelection.cs" />
+    <Compile Include="..\src\GameBridge\Profiles\Drg\DrgProfile.cs" Link="DrgProfile.cs" />
+    <Compile Include="..\src\GameBridge\Profiles\Drg\DrgMessages.cs" Link="DrgMessages.cs" />
     <Compile Include="..\src\GameBridge\GameInteractionState.cs" Link="GameInteractionState.cs" />
     <Compile Include="..\src\GameBridge\GameBridgeSelectionController.cs" Link="GameBridgeSelectionController.cs" />
     <Compile Include="..\src\GameBridge\GameBridgeController.cs" Link="GameBridgeController.cs" />

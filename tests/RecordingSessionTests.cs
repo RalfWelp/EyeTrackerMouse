@@ -164,7 +164,10 @@ internal static class RecordingSessionTests
     {
         public event Action<RecordedGameSnapshot>? SnapshotReceived;
         public event Action<RecordedGameClick>? ClickReceived;
-        public bool HasSubscribers => SnapshotReceived != null || ClickReceived != null;
+        public event Action<RecordedDrgFrame>? DrgFrameReceived;
+        public event Action<RecordedDrgEvent>? DrgEventReceived;
+        public bool HasSubscribers => SnapshotReceived != null || ClickReceived != null ||
+            DrgFrameReceived != null || DrgEventReceived != null;
         public void Snapshot(RecordedGameSnapshot sample) => SnapshotReceived?.Invoke(sample);
         public void Click(RecordedGameClick sample) => ClickReceived?.Invoke(sample);
     }

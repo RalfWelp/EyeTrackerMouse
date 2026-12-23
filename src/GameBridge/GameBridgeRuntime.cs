@@ -132,14 +132,15 @@ internal sealed class GameBridgeRuntime : IDisposable
         Updated?.Invoke(this, EventArgs.Empty);
     }
 
-    private static (bool Foreground, IntPtr Window) GetGameForeground()
+    private (bool Foreground, IntPtr Window) GetGameForeground()
     {
+        string processName = controller.CurrentProfile.ProcessName;
         IntPtr window = GetForegroundWindow();
         if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out uint processId) == 0) return (false, window);
         try
         {
             using Process process = Process.GetProcessById((int)processId);
-            return (string.Equals(process.ProcessName, "SlayTheSpire2", StringComparison.OrdinalIgnoreCase), window);
+            return (string.Equals(process.ProcessName, processName, StringComparison.OrdinalIgnoreCase), window);
         }
         catch (ArgumentException) { return (false, window); }
         catch (InvalidOperationException) { return (false, window); }

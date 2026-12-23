@@ -9,6 +9,9 @@ internal sealed record ReplayRow(
     int TotalClicks, int Evaluated, int Top1Hits, int Top3Hits,
     int NoSnapshot, int MissingTarget, int NoFixation, int NoCalibration);
 
+/// <summary>The session was recorded with a game profile replay does not evaluate.</summary>
+internal sealed class UnsupportedGameProfileException(string message) : Exception(message);
+
 internal static class ReplayEngine
 {
     private static readonly JsonSerializerOptions Options = new()
@@ -52,6 +55,12 @@ internal static class ReplayEngine
                     if (header != null) throw new InvalidDataException("Duplicate session header.");
                     header = root.Deserialize<GazeRecordingMetadata>(Options)
                         ?? throw new InvalidDataException("Invalid session header.");
+                    // Checked before reading further: other profiles record other event kinds.
+                    // Sessions from before game profiles have no profile id and are Slay the Spire 2.
+                    if (header.GameProfile is string profile && profile != Sts2Profile.ProfileId)
+                        throw new UnsupportedGameProfileException(
+                            $"Session {header.SessionId} was recorded with game profile '{profile}'; replay evaluates " +
+                            $"only '{Sts2Profile.ProfileId}' (Slay the Spire 2) sessions.");
                     break;
                 case "sample":
                     samples.Add(root.Deserialize<GazeSample>(Options) ?? throw new InvalidDataException("Invalid sample."));
@@ -59,13 +68,13 @@ internal static class ReplayEngine
                 case "gameSnapshot":
                     var snapshot = root.Deserialize<RecordedGameSnapshot>(Options) ?? throw new InvalidDataException("Invalid snapshot.");
                     if (snapshot.Snapshot == null) throw new InvalidDataException("Missing game snapshot.");
-                    GameBridge.Validate(snapshot.Snapshot);
+                    Sts2Profile.Validate(snapshot.Snapshot);
                     snapshots.Add(snapshot);
                     break;
                 case "gameClick":
                     var click = root.Deserialize<RecordedGameClick>(Options) ?? throw new InvalidDataException("Invalid click.");
                     if (click.Click == null) throw new InvalidDataException("Missing game click.");
-                    GameBridge.Validate(click.Click);
+                    Sts2Profile.Validate(click.Click);
                     clicks.Add(click);
                     break;
                 case "summary":

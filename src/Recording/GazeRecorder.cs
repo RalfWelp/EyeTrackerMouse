@@ -18,7 +18,8 @@ internal sealed record GazeRecordingMetadata(
     Rectangle ScreenBounds,
     AppSettings Settings,
     CalibrationModel? Calibration,
-    DriftVariant? SelectedDriftVariant = null);
+    DriftVariant? SelectedDriftVariant = null,
+    string? GameProfile = null);
 
 internal sealed record GazeRecordingSummary(
     string Kind,
@@ -31,7 +32,9 @@ internal sealed record GazeRecordingSummary(
     double? AverageSampleRateHz,
     double MaximumGapMilliseconds,
     long GameSnapshotsWritten = 0,
-    long GameClicksWritten = 0);
+    long GameClicksWritten = 0,
+    long DrgFramesWritten = 0,
+    long DrgEventsWritten = 0);
 
 internal sealed class GazeRecorder
 {
@@ -55,6 +58,8 @@ internal sealed class GazeRecorder
     private long statusChangesWritten;
     private long gameSnapshotsWritten;
     private long gameClicksWritten;
+    private long drgFramesWritten;
+    private long drgEventsWritten;
     private long firstSampleTicks;
     private long lastSampleTicks;
     private Exception? failure;
@@ -82,6 +87,8 @@ internal sealed class GazeRecorder
     public long DroppedEntries => Interlocked.Read(ref droppedEntries);
     public long GameSnapshotsWritten => Interlocked.Read(ref gameSnapshotsWritten);
     public long GameClicksWritten => Interlocked.Read(ref gameClicksWritten);
+    public long DrgFramesWritten => Interlocked.Read(ref drgFramesWritten);
+    public long DrgEventsWritten => Interlocked.Read(ref drgEventsWritten);
 
     public double? AverageSampleRateHz
     {
@@ -123,6 +130,8 @@ internal sealed class GazeRecorder
     public void RecordStatus(GazeStatusSample sample) => TryRecordStatus(sample);
     public void RecordGameSnapshot(RecordedGameSnapshot snapshot) => TryRecordEntry(snapshot);
     public void RecordGameClick(RecordedGameClick click) => TryRecordEntry(click);
+    public void RecordDrgFrame(RecordedDrgFrame frame) => TryRecordEntry(frame);
+    public void RecordDrgEvent(RecordedDrgEvent drgEvent) => TryRecordEntry(drgEvent);
 
     public bool TryRecordStatus(GazeStatusSample sample)
     {
@@ -216,6 +225,10 @@ internal sealed class GazeRecorder
                         Interlocked.Increment(ref gameSnapshotsWritten);
                     else if (entry is RecordedGameClick)
                         Interlocked.Increment(ref gameClicksWritten);
+                    else if (entry is RecordedDrgFrame)
+                        Interlocked.Increment(ref drgFramesWritten);
+                    else if (entry is RecordedDrgEvent)
+                        Interlocked.Increment(ref drgEventsWritten);
                 }
             }
 
@@ -226,7 +239,7 @@ internal sealed class GazeRecorder
             var summary = new GazeRecordingSummary(
                 "summary", metadata.SessionId, DateTimeOffset.Now, written,
                 statusChanges, DroppedEntries, duration, rate, maxGapMs,
-                GameSnapshotsWritten, GameClicksWritten);
+                GameSnapshotsWritten, GameClicksWritten, DrgFramesWritten, DrgEventsWritten);
             await writer.WriteLineAsync(JsonSerializer.Serialize(summary, JsonOptions)).ConfigureAwait(false);
             await writer.FlushAsync().ConfigureAwait(false);
             await writer.DisposeAsync().ConfigureAwait(false);

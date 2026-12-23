@@ -2,48 +2,8 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace EyeTrackerMouse;
-
-internal sealed record GameWindow(
-    [property: JsonPropertyName("x"), JsonRequired] int X,
-    [property: JsonPropertyName("y"), JsonRequired] int Y,
-    [property: JsonPropertyName("w"), JsonRequired] int Width,
-    [property: JsonPropertyName("h"), JsonRequired] int Height,
-    [property: JsonPropertyName("scale"), JsonRequired] double Scale);
-
-internal sealed record GameNode(
-    [property: JsonPropertyName("id"), JsonRequired] string Id,
-    [property: JsonPropertyName("cls"), JsonRequired] string Class,
-    [property: JsonPropertyName("rect"), JsonRequired] double[] Rect,
-    [property: JsonPropertyName("z"), JsonRequired] int Z,
-    [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,
-    [property: JsonPropertyName("hovered"), JsonRequired] bool Hovered,
-    [property: JsonPropertyName("flags")] JsonElement? Flags);
-
-internal sealed record GameSnapshot(
-    [property: JsonPropertyName("screen"), JsonRequired] string Screen,
-    [property: JsonPropertyName("win"), JsonRequired] GameWindow Window,
-    [property: JsonPropertyName("nodes"), JsonRequired] GameNode[] Nodes,
-    [property: JsonPropertyName("aim")] GameAim? Aim = null);
-
-internal sealed record GameAim(
-    [property: JsonPropertyName("id"), JsonRequired] string Id,
-    [property: JsonPropertyName("target_type"), JsonRequired] string TargetType,
-    [property: JsonPropertyName("targets"), JsonRequired] GameNode[] Targets)
-{
-    [JsonIgnore]
-    public bool IsSupported => TargetType is "AnyEnemy" or "None" or "Self" or
-        "AllEnemies" or "RandomEnemy" or "AllAllies";
-}
-
-internal sealed record GameClick(
-    [property: JsonPropertyName("screen"), JsonRequired] string Screen,
-    [property: JsonPropertyName("btn"), JsonRequired] string Button,
-    [property: JsonPropertyName("cursor"), JsonRequired] double[] Cursor,
-    [property: JsonPropertyName("node_id")] string? NodeId,
-    [property: JsonPropertyName("is_drag")] bool? IsDrag = null);
 
 internal sealed record RecordedGameSnapshot(string Kind, long LocalReceiptTicks, GameSnapshot Snapshot);
 internal sealed record RecordedGameClick(string Kind, long LocalReceiptTicks, GameClick Click);
@@ -52,6 +12,8 @@ internal interface IGameRecordingSource
 {
     event Action<RecordedGameSnapshot>? SnapshotReceived;
     event Action<RecordedGameClick>? ClickReceived;
+    event Action<RecordedDrgFrame>? DrgFrameReceived;
+    event Action<RecordedDrgEvent>? DrgEventReceived;
 }
 
 internal sealed record GameBridgeState(
@@ -63,28 +25,43 @@ internal sealed record GameBridgeState(
     long Snapshots,
     long Clicks,
     long InvalidMessages,
-    string? Error);
+    string? Error,
+    DrgFrame? DrgFrame = null,
+    DrgEvent? LastDrgEvent = null,
+    long DrgEvents = 0,
+    DrgHeartbeat? Heartbeat = null);
 
 internal sealed class GameBridge : IDisposable, IGameRecordingSource
 {
-    public const int DefaultPort = 47321;
+    public const int DefaultPort = Sts2Profile.DefaultPort;
+    public const int ProtocolVersion = 1;
     private readonly UdpClient client;
     private readonly CancellationTokenSource cancellation = new();
     private readonly Task receiveTask;
     private readonly object gate = new();
     private GameBridgeState state = new(null, null, 0, 0, 0, 0, 0, 0, null);
 
-    public GameBridge(int port = DefaultPort)
+    /// <summary>Slay the Spire 2 receiver, as before profiles existed.</summary>
+    public GameBridge(int port = DefaultPort) : this(GameProfileRegistry.Sts2, port) { }
+
+    /// <param name="port">Overrides the profile port; 0 picks a free port (tests).</param>
+    public GameBridge(IGameProfile profile, int? port = null)
     {
-        client = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
+        if (!profile.ListenerAvailable)
+            throw new InvalidOperationException($"The {profile.DisplayName} profile has no game listener yet.");
+        Profile = profile;
+        client = new UdpClient(new IPEndPoint(IPAddress.Loopback, port ?? profile.Port));
         Port = ((IPEndPoint)client.Client.LocalEndPoint!).Port;
         receiveTask = ReceiveAsync();
     }
 
+    public IGameProfile Profile { get; }
     public int Port { get; }
     public GameBridgeState State { get { lock (gate) return state; } }
     public event Action<RecordedGameSnapshot>? SnapshotReceived;
     public event Action<RecordedGameClick>? ClickReceived;
+    public event Action<RecordedDrgFrame>? DrgFrameReceived;
+    public event Action<RecordedDrgEvent>? DrgEventReceived;
 
     private async Task ReceiveAsync()
     {
@@ -101,11 +78,10 @@ internal sealed class GameBridge : IDisposable, IGameRecordingSource
                     if (root.ValueKind != JsonValueKind.Object ||
                         !root.TryGetProperty("k", out JsonElement kind) || kind.ValueKind != JsonValueKind.String)
                         throw new JsonException("Missing message kind.");
-                    switch (kind.GetString())
+                    CheckProtocolVersion(root);
+                    switch (Profile.ParseMessage(kind.GetString()!, root))
                     {
-                        case "ui":
-                            GameSnapshot snapshot = root.Deserialize<GameSnapshot>() ?? throw new JsonException("Missing snapshot.");
-                            Validate(snapshot);
+                        case GameSnapshot snapshot:
                             lock (gate) state = state with
                             {
                                 Snapshot = snapshot, LastSnapshotTicks = now, LastMessageTicks = now,
@@ -113,15 +89,36 @@ internal sealed class GameBridge : IDisposable, IGameRecordingSource
                             };
                             SnapshotReceived?.Invoke(new RecordedGameSnapshot("gameSnapshot", now, snapshot));
                             break;
-                        case "click":
-                            GameClick click = root.Deserialize<GameClick>() ?? throw new JsonException("Missing click.");
-                            Validate(click);
+                        case GameClick click:
                             lock (gate) state = state with
                             {
                                 LastClick = click, LastClickTicks = now, LastMessageTicks = now,
                                 Clicks = state.Clicks + 1, Error = null
                             };
                             ClickReceived?.Invoke(new RecordedGameClick("gameClick", now, click));
+                            break;
+                        case DrgFrame frame:
+                            // The debug snapshot drives the generic overlay, status and element list.
+                            GameSnapshot debug = DrgProtocol.ToDebugSnapshot(frame);
+                            lock (gate) state = state with
+                            {
+                                Snapshot = debug, DrgFrame = frame, LastSnapshotTicks = now, LastMessageTicks = now,
+                                Snapshots = state.Snapshots + 1, Error = null
+                            };
+                            DrgFrameReceived?.Invoke(new RecordedDrgFrame("drgFrame", now, frame));
+                            break;
+                        case DrgEvent drgEvent:
+                            lock (gate) state = state with
+                            {
+                                LastDrgEvent = drgEvent, LastMessageTicks = now, DrgEvents = state.DrgEvents + 1, Error = null
+                            };
+                            DrgEventReceived?.Invoke(new RecordedDrgEvent("drgEvent", now, drgEvent));
+                            break;
+                        case DrgHeartbeat heartbeat:
+                            lock (gate) state = state with { Heartbeat = heartbeat, LastMessageTicks = now };
+                            break;
+                        case DrgDiagnostic:
+                            lock (gate) state = state with { LastMessageTicks = now };
                             break;
                         default:
                             throw new JsonException("Unknown message kind.");
@@ -141,32 +138,15 @@ internal sealed class GameBridge : IDisposable, IGameRecordingSource
         }
     }
 
-    internal static void Validate(GameSnapshot snapshot)
+    /// <summary>
+    /// The optional protocol field "v" must be 1 when present. Messages without it (older
+    /// Slay the Spire 2 mods) stay valid.
+    /// </summary>
+    internal static void CheckProtocolVersion(JsonElement root)
     {
-        if (string.IsNullOrWhiteSpace(snapshot.Screen) || snapshot.Window is null ||
-            snapshot.Window.Width <= 0 || snapshot.Window.Height <= 0 ||
-            !double.IsFinite(snapshot.Window.Scale) || snapshot.Window.Scale <= 0 ||
-            snapshot.Nodes is null || snapshot.Nodes.Length > 1000)
-            throw new JsonException("Invalid snapshot, window or node count.");
-        if (snapshot.Aim is GameAim aim &&
-            (string.IsNullOrWhiteSpace(aim.Id) || string.IsNullOrWhiteSpace(aim.TargetType) ||
-             aim.Targets is null || aim.Targets.Length > 1000))
-            throw new JsonException("Invalid aiming state or target count.");
-        foreach (GameNode? node in snapshot.Nodes.Concat(snapshot.Aim?.Targets ?? []))
-        {
-            if (node is null || string.IsNullOrWhiteSpace(node.Id) || string.IsNullOrWhiteSpace(node.Class) ||
-                node.Rect is not { Length: 4 } || node.Rect.Any(value => !double.IsFinite(value)) ||
-                node.Rect[2] <= 0 || node.Rect[3] <= 0 ||
-                (node.Flags is JsonElement flags && flags.ValueKind != JsonValueKind.Object))
-                throw new JsonException("Invalid node or rectangle.");
-        }
-    }
-
-    internal static void Validate(GameClick click)
-    {
-        if (string.IsNullOrWhiteSpace(click.Screen) || string.IsNullOrWhiteSpace(click.Button) ||
-            click.Cursor is not { Length: 2 } || click.Cursor.Any(value => !double.IsFinite(value)))
-            throw new JsonException("Invalid click.");
+        if (root.TryGetProperty("v", out JsonElement version) &&
+            (version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int value) || value != ProtocolVersion))
+            throw new JsonException("Unsupported protocol version.");
     }
 
     public void Dispose()

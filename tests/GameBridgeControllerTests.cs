@@ -15,7 +15,7 @@ internal static class GameBridgeControllerTests
         var hotkeys = new GameSelectionHotkeys((_, _, _, _) => (true, 0),
             (handle, _) => { releasedHandles.Add(handle); return (true, 0); });
         using var controller = new GameBridgeController(
-            () => failStart ? throw new SocketException(10048) : new GameBridge(0),
+            _ => failStart ? throw new SocketException(10048) : new GameBridge(0),
             hotkeys, new FakeEnvironment(), () => now, Stopwatch.Frequency, (_, _) => true);
         void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
         var states = new List<(bool Listening, bool Overlay, bool Recording, bool Selection, bool Clicks)>();

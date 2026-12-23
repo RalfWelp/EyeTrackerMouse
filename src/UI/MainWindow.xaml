@@ -783,9 +783,12 @@
                             <TextBlock Text="Game profile" FontSize="17" FontWeight="SemiBold"/>
                             <Grid Margin="0,12,0,0">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <ComboBox x:Name="GameProfile" Style="{StaticResource DarkCombo}" SelectedIndex="0"
-                                          AutomationProperties.Name="Game profile" Margin="0,0,12,0">
-                                    <ComboBoxItem Content="Slay the Spire 2"/>
+                                <ComboBox x:Name="GameProfile" Style="{StaticResource DarkCombo}"
+                                          AutomationProperties.Name="Game profile" Margin="0,0,12,0"
+                                          SelectionChanged="GameProfileChanged">
+                                    <ComboBox.ItemContainerStyle>
+                                        <Style TargetType="ComboBoxItem" BasedOn="{StaticResource DarkComboItem}"/>
+                                    </ComboBox.ItemContainerStyle>
                                 </ComboBox>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal">
                                     <Button x:Name="AddGameProfileButton" Style="{StaticResource SecondaryAction}"
@@ -801,7 +804,7 @@
                                 </StackPanel>
                             </Grid>
                             <TextBlock x:Name="GameProfileMessage" Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,10,0,0"
-                                       Text="The Slay the Spire 2 mod sends screens and UI targets over localhost UDP. It is the only supported game profile; profile management is a preview."/>
+                                       Text=""/>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">

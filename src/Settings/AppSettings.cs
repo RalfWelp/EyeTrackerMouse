@@ -131,6 +131,13 @@ internal sealed record AppSettings
     public int SelectionCornerRadius { get; init; } = 14;
     public OverlayProfileSet? OverlayProfiles { get; init; }
 
+    /// <summary>
+    /// Active game profile id (see GameProfileRegistry). Older settings files lack it and
+    /// load as Slay the Spire 2. The Slay the Spire 2 hotkeys stay at the top level for
+    /// compatibility; settings of later profiles get their own node.
+    /// </summary>
+    public string GameProfile { get; init; } = Sts2Profile.ProfileId;
+
     public OverlayProfileSet GetOverlayProfiles() => OverlayProfiles ?? new OverlayProfileSet
     {
         ActiveName = "Current",
@@ -223,6 +230,8 @@ internal sealed record AppSettings
             SelectionOpacityPercent is < 10 or > 100 || SelectionBorderWidth is < 1 or > 12 ||
             SelectionCornerRadius is < 0 or > 40)
             throw new InvalidDataException("Invalid selection overlay colours, opacity, border width or corner radius.");
+        if (!GameProfileRegistry.Contains(GameProfile))
+            throw new InvalidDataException($"Unknown game profile: {GameProfile}.");
         if (OverlayProfiles != null)
         {
             OverlayProfiles.Validate();

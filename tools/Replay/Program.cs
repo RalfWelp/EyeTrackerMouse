@@ -14,7 +14,7 @@ try
 {
     if (drift)
     {
-        var rows = arguments.Skip(2).SelectMany(ReplayEngine.EvaluateDrift).ToArray();
+        var rows = arguments.Skip(2).SelectMany(path => SkipForeignProfile(path, ReplayEngine.EvaluateDrift)).ToArray();
         using var writer = new StreamWriter(new FileStream(arguments[1], FileMode.CreateNew, FileAccess.Write), new UTF8Encoding(false));
         DriftReplay.WriteCsv(writer, rows);
         if (rows.Any(row => row.UnknownGestures > 0))
@@ -23,7 +23,7 @@ try
     }
     else
     {
-        var rows = arguments.Skip(2).SelectMany(ReplayEngine.Evaluate).ToArray();
+        var rows = arguments.Skip(2).SelectMany(path => SkipForeignProfile(path, ReplayEngine.Evaluate)).ToArray();
         using var writer = new StreamWriter(new FileStream(arguments[1], FileMode.CreateNew, FileAccess.Write), new UTF8Encoding(false));
         ReplayEngine.WriteCsv(writer, rows);
         Console.WriteLine($"Wrote {rows.Length} result rows for {arguments.Length - 2} session(s).");
@@ -35,4 +35,15 @@ catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or I
 {
     Console.Error.WriteLine($"Replay failed: {ex.Message}");
     return 1;
+}
+
+// Sessions of other game profiles are skipped with a message instead of failing the run.
+static IReadOnlyList<T> SkipForeignProfile<T>(string path, Func<string, IReadOnlyList<T>> evaluate)
+{
+    try { return evaluate(path); }
+    catch (UnsupportedGameProfileException ex)
+    {
+        Console.Error.WriteLine($"Skipped {Path.GetFileName(path)}: {ex.Message}");
+        return [];
+    }
 }

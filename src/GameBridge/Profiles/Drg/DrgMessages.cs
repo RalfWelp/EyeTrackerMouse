@@ -1,0 +1,132 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace EyeTrackerMouse;
+
+// Messages of mod/DrgGazeBridge (docs/ROADMAP.md, section 3.5). Screen values are
+// pixels in virtual-screen coordinates, angles are degrees, distances Unreal units (cm).
+
+internal sealed record DrgCamera(
+    [property: JsonPropertyName("pos"), JsonRequired] double[] Position,
+    [property: JsonPropertyName("rot"), JsonRequired] double[] Rotation,
+    [property: JsonPropertyName("fov"), JsonRequired] double Fov);
+
+internal sealed record DrgSession(
+    [property: JsonPropertyName("mode"), JsonRequired] string Mode,
+    [property: JsonPropertyName("in_mission"), JsonRequired] bool InMission,
+    [property: JsonPropertyName("private")] bool? Private = null,
+    [property: JsonPropertyName("map")] string? Map = null);
+
+internal sealed record DrgEnemy(
+    [property: JsonPropertyName("id"), JsonRequired] string Id,
+    [property: JsonPropertyName("cls"), JsonRequired] string Class,
+    [property: JsonPropertyName("alive"), JsonRequired] bool Alive,
+    [property: JsonPropertyName("los"), JsonRequired] bool LineOfSight,
+    [property: JsonPropertyName("dist"), JsonRequired] double Distance,
+    [property: JsonPropertyName("aim"), JsonRequired] double[] Aim,
+    [property: JsonPropertyName("rect"), JsonRequired] double[] Rect);
+
+internal sealed record DrgFrame(
+    [property: JsonPropertyName("seq"), JsonRequired] long Seq,
+    [property: JsonPropertyName("win"), JsonRequired] GameWindow Window,
+    [property: JsonPropertyName("cam"), JsonRequired] DrgCamera Camera,
+    [property: JsonPropertyName("session"), JsonRequired] DrgSession Session,
+    [property: JsonPropertyName("enemies"), JsonRequired] DrgEnemy[] Enemies,
+    [property: JsonPropertyName("vp")] int[]? Viewport = null,
+    [property: JsonPropertyName("pawns")] int? Pawns = null,
+    [property: JsonPropertyName("t_us")] long? ModTimeUs = null);
+
+internal sealed record DrgEvent(
+    [property: JsonPropertyName("seq"), JsonRequired] long Seq,
+    [property: JsonPropertyName("type"), JsonRequired] string Type,
+    [property: JsonPropertyName("target_id")] string? TargetId = null,
+    [property: JsonPropertyName("amount")] double? Amount = null,
+    [property: JsonPropertyName("health")] double? Health = null,
+    [property: JsonPropertyName("map")] string? Map = null,
+    [property: JsonPropertyName("t_us")] long? ModTimeUs = null);
+
+internal sealed record DrgHeartbeat(
+    [property: JsonPropertyName("seq"), JsonRequired] long Seq,
+    [property: JsonPropertyName("mod"), JsonRequired] string Mod,
+    [property: JsonPropertyName("unreal"), JsonRequired] bool Unreal,
+    [property: JsonPropertyName("pc")] bool? PlayerController = null);
+
+/// <summary>Spike messages (drg_rot, drg_spike) the bridge accepts but does not use.</summary>
+internal sealed record DrgDiagnostic(string Kind);
+
+internal sealed record RecordedDrgFrame(string Kind, long LocalReceiptTicks, DrgFrame Frame);
+internal sealed record RecordedDrgEvent(string Kind, long LocalReceiptTicks, DrgEvent Event);
+
+internal static class DrgProtocol
+{
+    public const int MaxEnemies = 1000;
+    public static readonly string[] SessionModes = ["solo", "host", "client"];
+    public static readonly string[] EventTypes = ["damage", "death", "mission_start", "mission_end", "shot", "hit", "kill"];
+
+    public static object Parse(string kind, JsonElement root)
+    {
+        switch (kind)
+        {
+            case "drg_frame":
+                DrgFrame frame = root.Deserialize<DrgFrame>() ?? throw new JsonException("Missing frame.");
+                Validate(frame);
+                return frame;
+            case "drg_event":
+                DrgEvent drgEvent = root.Deserialize<DrgEvent>() ?? throw new JsonException("Missing event.");
+                Validate(drgEvent);
+                return drgEvent;
+            case "drg_heartbeat":
+                DrgHeartbeat heartbeat = root.Deserialize<DrgHeartbeat>() ?? throw new JsonException("Missing heartbeat.");
+                if (string.IsNullOrWhiteSpace(heartbeat.Mod)) throw new JsonException("Invalid heartbeat.");
+                return heartbeat;
+            case "drg_rot":
+            case "drg_spike":
+                return new DrgDiagnostic(kind);
+            default:
+                throw new JsonException("Unknown message kind.");
+        }
+    }
+
+    private static bool Finite(double[]? values, int length) =>
+        values is not null && values.Length == length && values.All(double.IsFinite);
+
+    internal static void Validate(DrgFrame frame)
+    {
+        if (frame.Window is null || frame.Window.Width <= 0 || frame.Window.Height <= 0 ||
+            !double.IsFinite(frame.Window.Scale) || frame.Window.Scale <= 0)
+            throw new JsonException("Invalid frame window.");
+        if (frame.Camera is null || !Finite(frame.Camera.Position, 3) || !Finite(frame.Camera.Rotation, 3) ||
+            !double.IsFinite(frame.Camera.Fov) || frame.Camera.Fov < 0 || frame.Camera.Fov > 180)
+            throw new JsonException("Invalid frame camera.");
+        if (frame.Session is null || !SessionModes.Contains(frame.Session.Mode))
+            throw new JsonException("Invalid frame session.");
+        if (frame.Viewport is not null && (frame.Viewport.Length != 2 || frame.Viewport.Any(value => value < 0)))
+            throw new JsonException("Invalid frame viewport.");
+        if (frame.Enemies is null || frame.Enemies.Length > MaxEnemies)
+            throw new JsonException("Invalid enemy count.");
+        foreach (DrgEnemy? enemy in frame.Enemies)
+        {
+            if (enemy is null || string.IsNullOrWhiteSpace(enemy.Id) || string.IsNullOrWhiteSpace(enemy.Class) ||
+                !double.IsFinite(enemy.Distance) || enemy.Distance < 0 ||
+                !Finite(enemy.Aim, 2) || !Finite(enemy.Rect, 4) || enemy.Rect[2] <= 0 || enemy.Rect[3] <= 0)
+                throw new JsonException("Invalid enemy.");
+        }
+    }
+
+    internal static void Validate(DrgEvent drgEvent)
+    {
+        if (!EventTypes.Contains(drgEvent.Type) ||
+            (drgEvent.Amount is double amount && !double.IsFinite(amount)) ||
+            (drgEvent.Health is double health && !double.IsFinite(health)))
+            throw new JsonException("Invalid event.");
+    }
+
+    /// <summary>
+    /// The frame as a UI snapshot, so the generic debug overlay and element list can show
+    /// the enemies: enabled means line of sight.
+    /// </summary>
+    public static GameSnapshot ToDebugSnapshot(DrgFrame frame) =>
+        new($"drg:{frame.Session.Map ?? "unknown"}", frame.Window,
+            frame.Enemies.Select(enemy => new GameNode(enemy.Id, enemy.Class, enemy.Rect, 0,
+                enemy.LineOfSight, false, null)).ToArray());
+}

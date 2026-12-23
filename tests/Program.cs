@@ -27,6 +27,7 @@ try
     GameBridgeControllerTests.Run();
     GameBridgeSelectionControllerTests.Run();
     GameTargetActionTests.Run();
+    await GameProfileTests.Run(directory);
     AppSettings original = AppSettings.CreateDefault() with
     {
         PauseKey = Keys.F7, MoveKey = Keys.F10, Control = true, Shift = true,
@@ -442,7 +443,7 @@ try
     selector.Reset();
     var aim = new GameAim("card-play-1", "AnyEnemy", [target, third]);
     var aimingSnapshot = selectionSnapshot with { Aim = aim };
-    GameBridge.Validate(aimingSnapshot);
+    Sts2Profile.Validate(aimingSnapshot);
     var gazeSelection = new GameGazeSelection(1000);
     gazeSelection.Update(selectionSnapshot, 1000);
     gazeSelection.AddGaze(new PointF(100, 100), FixationConfidence.High, 1100);
@@ -518,7 +519,7 @@ try
     Check(!PlayZoneGeometry.TryGetPoint(0, 0, 1000, 800, 1, out _, out _) &&
           !PlayZoneGeometry.TryGetPoint(0, 0, 1000, 800, float.NaN, out _, out _),
         "invalid or empty play zones do not produce a target");
-    Expect<JsonException>(() => GameBridge.Validate(aimingSnapshot with
+    Expect<JsonException>(() => Sts2Profile.Validate(aimingSnapshot with
         { Aim = aim with { Targets = [target with { Rect = [1, 2, 0, 3] }] } }),
         "invalid aiming hitboxes are rejected");
     Rectangle[] displays = [new Rectangle(-1000, 0, 1000, 1000), new Rectangle(0, 0, 1000, 1000)];
@@ -766,6 +767,26 @@ try
     Check(uncalibratedRows.Where(row => row.Baseline == "calibrated")
           .All(row => row.Evaluated == 0 && row.NoCalibration == 2),
         "replay reports missing calibration rather than treating raw gaze as calibrated");
+    JsonObject foreignHeader = JsonNode.Parse(alteredLines[0])!.AsObject();
+    foreignHeader["gameProfile"] = DrgProfile.ProfileId;
+    string[] foreignLines = [foreignHeader.ToJsonString(), .. alteredLines[1..]];
+    string foreignSession = Path.Combine(directory, "foreign-profile.jsonl");
+    File.WriteAllLines(foreignSession, foreignLines);
+    Expect<UnsupportedGameProfileException>(() => ReplayEngine.Evaluate(foreignSession),
+        "replay skips sessions of other game profiles with a clear error");
+    File.WriteAllLines(foreignSession, [foreignHeader.ToJsonString(), """{"kind":"drgFrame"}"""]);
+    Expect<UnsupportedGameProfileException>(() => ReplayEngine.Evaluate(foreignSession),
+        "replay recognises another profile before reading its event kinds");
+    foreignHeader["gameProfile"] = Sts2Profile.ProfileId;
+    foreignLines[0] = foreignHeader.ToJsonString();
+    File.WriteAllLines(foreignSession, foreignLines);
+    Check(ReplayEngine.Evaluate(foreignSession).Count == replayRows.Count,
+        "replay evaluates sessions recorded with the Slay the Spire 2 profile");
+    var profiledRecording = await GazeRecorder.StartAsync(recordingDirectory, recordingMetadata with { GameProfile = "sts2" });
+    await profiledRecording.StopAsync();
+    using (JsonDocument profiledHeader = JsonDocument.Parse(File.ReadLines(profiledRecording.CurrentPath!).First()))
+        Check(profiledHeader.RootElement.GetProperty("gameProfile").GetString() == "sts2",
+            "recording header stores the game profile id");
     var noGameRecording = await GazeRecorder.StartAsync(recordingDirectory, recordingMetadata);
     await noGameRecording.StopAsync();
     Expect<InvalidDataException>(() => ReplayEngine.Evaluate(noGameRecording.CurrentPath!),

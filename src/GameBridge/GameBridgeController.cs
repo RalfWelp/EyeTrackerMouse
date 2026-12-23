@@ -7,14 +7,15 @@ internal sealed record GameBridgeStatus(
 
 internal sealed class GameBridgeController : IDisposable
 {
-    private readonly Func<GameBridge> createBridge;
+    private readonly Func<IGameProfile, GameBridge> createBridge;
+    private readonly Func<string, IGameProfile> resolveProfile;
     private readonly Func<long> timestamp;
     private readonly long frequency;
     private GameBridge? bridge;
     private long nextDiagnosticsUpdate;
     private bool disposed;
 
-    public static GameBridgeController CreateWindows(Func<GameBridge> createBridge)
+    public static GameBridgeController CreateWindows(Func<IGameProfile, GameBridge> createBridge)
     {
         var hotkeys = new GameSelectionHotkeys(
             (handle, id, key, noRepeat) =>
@@ -31,10 +32,12 @@ internal sealed class GameBridgeController : IDisposable
             Stopwatch.GetTimestamp, Stopwatch.Frequency, WindowsInput.SendMouseButton);
     }
 
-    public GameBridgeController(Func<GameBridge> createBridge, GameSelectionHotkeys hotkeys,
-        IGameTargetEnvironment environment, Func<long> timestamp, long frequency, Func<bool, bool, bool> sendMouseButton)
+    public GameBridgeController(Func<IGameProfile, GameBridge> createBridge, GameSelectionHotkeys hotkeys,
+        IGameTargetEnvironment environment, Func<long> timestamp, long frequency, Func<bool, bool, bool> sendMouseButton,
+        Func<string, IGameProfile>? resolveProfile = null)
     {
         this.createBridge = createBridge;
+        this.resolveProfile = resolveProfile ?? GameProfileRegistry.Get;
         this.timestamp = timestamp;
         this.frequency = frequency;
         Selection = new GameBridgeSelectionController(hotkeys, environment, () => bridge?.State,
@@ -49,6 +52,15 @@ internal sealed class GameBridgeController : IDisposable
     public bool DiagnosticsVisible { get; private set; }
     public GameSnapshot? DiagnosticsSnapshot { get; private set; }
     public AppSettings Settings { get; private set; } = AppSettings.CreateDefault();
+
+    /// <summary>The profile selected in the settings; used for the next start.</summary>
+    public IGameProfile Profile => resolveProfile(Settings.GameProfile);
+
+    /// <summary>The running bridge's profile, or the selected one while stopped.</summary>
+    public IGameProfile CurrentProfile => bridge?.Profile ?? Profile;
+
+    /// <summary>Gaze selection with target clicks exists only for UI click profiles, not for aim lock.</summary>
+    public bool SupportsSelection => CurrentProfile.Interaction == GameInteractionMode.UiClickSelection;
 
     public void SetDiagnosticsVisible(bool visible)
     {
@@ -96,7 +108,10 @@ internal sealed class GameBridgeController : IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
         if (Selection.Recording) throw new InvalidOperationException("Stop the recording before changing the game listener.");
         if (bridge != null) throw new InvalidOperationException("The game listener is already running.");
-        bridge = createBridge();
+        IGameProfile profile = Profile;
+        if (!profile.ListenerAvailable)
+            throw new InvalidOperationException($"The {profile.DisplayName} profile has no game listener yet.");
+        bridge = createBridge(profile);
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -133,6 +148,8 @@ internal sealed class GameBridgeController : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (bridge == null) throw new InvalidOperationException("Start the game listener before selecting targets.");
+        if (!SupportsSelection)
+            throw new InvalidOperationException($"{bridge.Profile.DisplayName} has no gaze click selection.");
         Selection.ToggleSelection();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -155,7 +172,7 @@ internal sealed class GameBridgeController : IDisposable
         long now = timestamp();
         double age = state.LastSnapshotTicks == 0 ? double.PositiveInfinity :
             (now - state.LastSnapshotTicks) / (double)frequency;
-        bool selectionReady = Selection.SelectionRequested && foreground && state.Snapshot != null && age <= 0.5;
+        bool selectionReady = SupportsSelection && Selection.SelectionRequested && foreground && state.Snapshot != null && age <= 0.5;
         bool showOverlay = OverlayRequested && foreground && state.Snapshot != null && age <= 2;
         GameClick? recentClick = state.LastClickTicks != 0 &&
             (now - state.LastClickTicks) / (double)frequency <= 5 ? state.LastClick : null;

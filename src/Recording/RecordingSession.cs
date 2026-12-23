@@ -33,6 +33,8 @@ internal sealed class RecordingSession
             {
                 game.SnapshotReceived += recorder.RecordGameSnapshot;
                 game.ClickReceived += recorder.RecordGameClick;
+                game.DrgFrameReceived += recorder.RecordDrgFrame;
+                game.DrgEventReceived += recorder.RecordDrgEvent;
             }
         }
         finally { starting = false; }
@@ -53,6 +55,8 @@ internal sealed class RecordingSession
         {
             gameSource.SnapshotReceived -= recorder.RecordGameSnapshot;
             gameSource.ClickReceived -= recorder.RecordGameClick;
+            gameSource.DrgFrameReceived -= recorder.RecordDrgFrame;
+            gameSource.DrgEventReceived -= recorder.RecordDrgEvent;
         }
         gazeSource = null;
         gameSource = null;

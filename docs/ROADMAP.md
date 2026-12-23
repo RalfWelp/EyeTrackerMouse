@@ -322,28 +322,51 @@ Klassenliste, Heartbeat-Verbindung, dokumentierter Nutzungsrahmen.
 
 Reiner Umbau in Heimdall, **ohne Verhaltensänderung für StS2**.
 
-- [ ] `IGameProfile` einführen (Id, Anzeigename, Prozessname, Ports,
+- [x] `IGameProfile` einführen (Id, Anzeigename, Prozessname, Ports,
   Nachrichtenparser/-validierung, Interaktionsmodus, Hotkey-Satz,
   Overlay-Fabrik). Registry mit `Sts2Profile` und vorerst leerem
-  `DrgProfile`.
-- [ ] StS2-Spezifisches aus dem allgemeinen Code lösen: den hart codierten
+  `DrgProfile`. Erledigt 2026-12-22 in `src/GameBridge/Profiles/`.
+  **Abweichung:** Hotkey-Satz und Overlay-Fabrik sind noch nicht Teil des
+  Interfaces; sie kommen mit dem ersten zweiten Nutzer (D2/D3), statt jetzt
+  eine Abstraktion ohne Aufrufer zu bauen.
+- [x] StS2-Spezifisches aus dem allgemeinen Code lösen: den hart codierten
   Prozessnamen `SlayTheSpire2` in `GameBridgeRuntime.GetGameForeground`, die
   `GameAim.IsSupported`-Zieltypen sowie `GameSnapshot`/`GameClick`-Parsing und
-  Auswahl-Logik nach `src/GameBridge/Profiles/Sts2/` verschieben.
-- [ ] `GameBridge` (UDP-Empfang, Zustand, Zähler, Fehler) generisch machen;
+  Auswahl-Logik nach `src/GameBridge/Profiles/Sts2/` verschieben. Records,
+  Parser, Validierung und Zieltypen liegen in `Sts2Profile.cs`,
+  `GameGazeSelection.cs` liegt daneben. `GameBridgeSelectionController`
+  bleibt vorerst allgemein (Steuerung der UI-Klick-Auswahl).
+- [x] `GameBridge` (UDP-Empfang, Zustand, Zähler, Fehler) generisch machen;
   das Profil liefert Parser und Zustandstyp. Ein optionales Protokollfeld
-  `"v"` einführen, ohne alte StS2-Nachrichten abzulehnen.
-- [ ] `AppSettings`: aktives Spielprofil und profilspezifische Einstellungen
+  `"v"` einführen, ohne alte StS2-Nachrichten abzulehnen. Empfang, Zähler und
+  Versionsprüfung (`"v"` fehlt oder ist 1) sind allgemein, das Profil parst.
+  **Abweichung:** `GameBridgeState` bleibt ein gemeinsamer Datensatz; D1
+  ergänzt optionale DRG-Felder (Frame, letztes Event, Heartbeat) statt eines
+  eigenen Zustandstyps je Profil.
+- [x] `AppSettings`: aktives Spielprofil und profilspezifische Einstellungen
   (eigener Unterknoten je Profil) mit Validierung und Roundtrip-Test; alte
-  Einstellungsdateien laden unverändert als StS2.
-- [ ] WPF Game-Bridge-Seite: Profil-Dropdown echt anbinden; Wechsel nur bei
+  Einstellungsdateien laden unverändert als StS2. `GameProfile` (Standard
+  `sts2`) mit Validierung, Roundtrip- und Altdatei-Test. **Abweichung:** Die
+  StS2-Tasten bleiben aus Kompatibilitätsgründen auf oberster Ebene; ein
+  DRG-Unterknoten entsteht mit den DRG-Einstellungen (D4).
+- [x] WPF Game-Bridge-Seite: Profil-Dropdown echt anbinden; Wechsel nur bei
   gestoppter Bridge und ohne aktive Aufnahme. Hinzufügen/Löschen bleiben
-  Platzhalter (Profile sind Code, keine Nutzerdaten).
-- [ ] Recorder: Profil-Id im Session-Header; Replay ignoriert fremde Profile
-  mit klarer Meldung.
+  Platzhalter (Profile sind Code, keine Nutzerdaten). Für DRG ist „Start
+  listening“ gesperrt, bis D1 den Empfänger liefert.
+- [x] Recorder: Profil-Id im Session-Header; Replay ignoriert fremde Profile
+  mit klarer Meldung (`UnsupportedGameProfileException`; das Replay-Tool
+  überspringt solche Dateien mit Hinweis, Altdateien ohne Profil gelten als
+  StS2).
 - [ ] Alle bestehenden Game-Bridge-, Hotkey- und Recorder-Tests grün;
   Praxistest StS2 unverändert. [Architekturdiagramm](./diagramme/ARCHITEKTUR.md)
   um Profile ergänzen.
+  - [x] Testlauf 2026-12-22: 276 Tests grün (vorher 249, 27 neu in
+    `tests/GameProfileTests.cs` und `tests/Program.cs`), WPF-Integrationstest
+    grün, App und Replay-Tool bauen. Architekturdiagramm ergänzt.
+  - [ ] UI-Smoke-Test `tests/wpf_shell_smoke.ps1` und Praxistest StS2.
+  - [x] Testlauf nach D1-Heimdall-Teil 2026-12-22: 298 Tests grün (22 neu für
+    DRG-Parser, Bridge-Zustand, Aim-Lock-Sperre und Aufnahme), WPF-Integration
+    grün, App und Replay-Tool bauen.
 
 **Ergebnis:** auswählbare Spielprofile; StS2 funktioniert wie vorher; DRG ist
 als leeres Profil wählbar.
@@ -353,15 +376,50 @@ als leeres Profil wählbar.
 - [ ] Mod sendet `drg_frame` mit ca. 60 Hz (3.5): Fenster/Viewport, Kamera
   (Position, Rotation, FOV), Sitzungsstatus und alle relevanten Gegner mit
   Id, Klasse, Lebend-Flag, Distanz, Sichtlinie, projiziertem Zielpunkt und
-  projizierter Bounding-Box in Bildschirm-Pixeln.
+  projizierter Bounding-Box in Bildschirm-Pixeln. Mod 0.3.0 ist gebaut
+  (`FrameSource.hpp`: feindliche, lebende `AFSDPawn` bis 150 m vor der
+  Kamera, höchstens 64 nächste, Sichtlinie über `LineOfSightTo`). Test
+  2026-12-23 (2560×1440, randlos): Space Rig 59,7 Frames/s, ~305 B; Mission
+  60,0 Frames/s, Ø 873 B, max. 1783 B bei 9 Gegnern, 106 Events, 0 Verluste
+  bei über 11 000 Paketen. Das Overlay zeigte die 8 projizierten Ecken der
+  `GetActorBounds`-Box bei nahen Gegnern viel zu groß (Ecken nahe der
+  Kameraebene); 0.3.1 projiziert stattdessen vier blickausgerichtete Punkte
+  (Breite entlang Kamera-Rechts, Höhe entlang Welt-Z) und begrenzt auf den
+  Viewport. Test 0.3.1 (2026-12-23, Industrial-Sabotage-Mission mit
+  „Ebonite Outbreak“): nahe Gegner sind nicht mehr aufgebläht; die
+  verbliebenen großen Rahmen gehören zu echten Gegnern, nämlich
+  `ENE_Spider_Grunt_Rock_C` (mit Kristall überzogene Glyphiden, aus 1,7 m
+  bildschirmfüllend) und `ENE_FacilityCaretaker_C` (Caretaker-Boss, aus
+  10 m etwa 1470×1080 px, hinter Wänden ohne Sichtlinie). Weitere Klassen:
+  `ENE_FacilityTurret_Burst_C`, `_Sniper_C`, `_Barrier_C`, `BP_Nisse_C`.
+  `tools/monitor-frames.ps1` zeigt dafür eine Tabelle je Gegnerklasse.
+  Fenstermodus 1600×900 (Fenster verschoben auf dem 2560er-Monitor) und FOV
+  80 statt Standard: Rahmen folgen dem Fenster, werden an der Client-Kante
+  abgeschnitten und liegen auf Glyph Grunts, Praetorian und Bha-Barnakeln.
+  Nahe Gegner bekommen etwa 1,5- bis 2-fach zu große Rahmen (horizontale
+  Halbbreite als Diagonale √(x²+y²) der Weltbox, Beine in der Kollisionsbox);
+  für D2 enger fassen (größere Seite statt Diagonale oder Mesh-Bounds).
+  Beim schnellen Drehen hängt das Overlay
+  sichtbar nach (Heimdall-Timer 25 ms plus Übertragung); für die Anzeige
+  unkritisch, für D2 zu messen.
 - [ ] Mod sendet `drg_event` für Schuss, Treffer, Kill, Missionsstart und
-  -ende (Treffer und Kill dienen später als Labels).
-- [ ] Heimdall: DRG-Parser mit Validierung und Grenzwerten wie bei StS2;
+  -ende (Treffer und Kill dienen später als Labels). 0.3.0 sendet `damage`
+  und `death` (aus Lebenspunkt-Abfrage je Gegner) sowie `mission_start` und
+  `mission_end` (Kartenwechsel); `shot` fehlt noch.
+- [x] Heimdall: DRG-Parser mit Validierung und Grenzwerten wie bei StS2;
   Prozessprüfung auf das DRG-Fenster; Statusanzeige auf der
-  Game-Bridge-Seite.
-- [ ] Debug-Overlay zeichnet Gegner-Markierungen und Sichtlinien-Status
-  über das Spiel (klickdurchlässig wie das StS2-Overlay).
-- [ ] Recorder schreibt DRG-Frames und -Events mit lokalem Empfangszeitstempel.
+  Game-Bridge-Seite. `DrgMessages.cs` (`drg_frame`, `drg_event`,
+  `drg_heartbeat`; `drg_rot`/`drg_spike` werden still akzeptiert), höchstens
+  1000 Gegner, endliche Werte, Fenster > 0. Status zeigt Karte, Modus,
+  Mission, FOV und Gegner mit Sichtlinie. Blickauswahl und Zielklicks sind
+  für Aim-Lock-Profile gesperrt.
+- [x] Debug-Overlay zeichnet Gegner-Markierungen und Sichtlinien-Status
+  über das Spiel (klickdurchlässig wie das StS2-Overlay). Der Frame wird in
+  einen Debug-Snapshot umgesetzt (Gegner = Knoten, grün mit, grau ohne
+  Sichtlinie); Overlay und Elementliste bleiben unverändert.
+- [x] Recorder schreibt DRG-Frames und -Events mit lokalem Empfangszeitstempel
+  (`drgFrame`, `drgEvent`; Zähler in der Zusammenfassung). Debug-Snapshots
+  werden nicht aufgezeichnet.
 - [ ] Abnahme: Markierungen liegen bei verschiedenen Auflösungen, FOV-Werten
   und Fenstermodi sichtbar auf den Gegnern; Frame-Rate, Paketgröße und
   Verluste sind gemessen und dokumentiert.

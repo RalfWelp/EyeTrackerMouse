@@ -20,7 +20,7 @@ internal sealed class ApplicationServices : IDisposable
         CursorInputGate = new CursorInputGate();
         PauseHotkeyHost = pauseHotkeyHost ?? new PauseHotkeyHost();
         TrackingSession = new TrackingSession(CursorInputGate);
-        GameBridgeController = GameBridgeController.CreateWindows(() => new GameBridge());
+        GameBridgeController = GameBridgeController.CreateWindows(profile => new GameBridge(profile));
         GameBridgeHotkeyWindow = new GameSelectionHotkeyWindow(GameBridgeController.Selection);
         GameBridgeRuntime = new GameBridgeRuntime(GameBridgeController, GameBridgeHotkeyWindow,
             new WindowsGameBridgeOverlayFactory());
@@ -258,6 +258,8 @@ internal sealed class ApplicationServices : IDisposable
                 $"Recording: {active.SamplesWritten:N0} samples written ({active.AcceptedSamples:N0} queued), " +
                 $"{active.StatusChangesWritten:N0} status changes, {active.DroppedEntries:N0} dropped entries" +
                 $", game snapshots: {active.GameSnapshotsWritten:N0}, game clicks: {active.GameClicksWritten:N0}" +
+                (active.DrgFramesWritten + active.DrgEventsWritten > 0
+                    ? $", DRG frames: {active.DrgFramesWritten:N0}, DRG events: {active.DrgEventsWritten:N0}" : "") +
                 $"{error}.\n{active.CurrentPath}";
         }
         RecorderState.StartEnabled = TrackingSession.Current != null &&
@@ -306,7 +308,8 @@ internal sealed class ApplicationServices : IDisposable
             var metadata = new GazeRecordingMetadata(
                 "session", 1, Guid.NewGuid().ToString("N"), DateTimeOffset.Now,
                 Stopwatch.Frequency, Stopwatch.GetTimestamp(), source.ReceptionStatus.ToString(),
-                TrackingSession.Bounds, Settings, CloneCalibration(Calibration), RecorderState.Variant);
+                TrackingSession.Bounds, Settings, CloneCalibration(Calibration), RecorderState.Variant,
+                GameBridgeController.CurrentProfile.Id);
             GameBridge? game = RecorderState.IncludeGame ? GameBridgeController.ActiveBridge : null;
             await RecordingController.StartAsync(metadata, source, game,
                 () => ReferenceEquals(TrackingSession.Current, source));

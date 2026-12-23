@@ -11,7 +11,7 @@ internal static class GameSelectionHotkeyWindowTests
         var mouseEvents = new List<(bool Right, bool Down)>();
         var hotkeys = new GameSelectionHotkeys((_, _, _, _) => (true, 0),
             (handle, id) => { released.Add((handle, id)); return (true, 0); });
-        using var controller = new GameBridgeController(() => new GameBridge(0), hotkeys,
+        using var controller = new GameBridgeController(_ => new GameBridge(0), hotkeys,
             new FakeEnvironment(), () => 1, 1000, (right, down) => { mouseEvents.Add((right, down)); return true; });
         controller.Start();
         controller.ToggleSelection();

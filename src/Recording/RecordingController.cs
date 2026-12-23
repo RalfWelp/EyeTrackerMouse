@@ -82,7 +82,8 @@ internal sealed class RecordingController(RecorderState state, Action<bool> setP
             finally { await stop; }
             state.Status = $"Recording saved. Samples: {recorder.SamplesWritten}; status changes: " +
                 $"{recorder.StatusChangesWritten}; game snapshots: {recorder.GameSnapshotsWritten}; " +
-                $"game clicks: {recorder.GameClicksWritten}; dropped entries: {recorder.DroppedEntries}.\n{recorder.CurrentPath}";
+                $"game clicks: {recorder.GameClicksWritten}; DRG frames: {recorder.DrgFramesWritten}; " +
+                $"DRG events: {recorder.DrgEventsWritten}; dropped entries: {recorder.DroppedEntries}.\n{recorder.CurrentPath}";
         }
         catch (Exception ex)
         {

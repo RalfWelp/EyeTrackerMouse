@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private bool updatingRecorder;
     private bool updatingCorrection;
     private bool updatingOverlayProfiles;
+    private bool updatingGameProfiles;
     private bool updatingNavigation;
     private bool visualSelected;
     private bool directSelected;
@@ -125,6 +126,7 @@ public partial class MainWindow : Window
         cursorInputGate.SetConfigurationPageActive(navigation.Index != 0);
         hotkeyRegistered = services.HotkeyRegistered;
         if (hotkeyRegistered) Connect();
+        RefreshGameProfiles();
         UpdateStatus();
         UpdateRecorder();
         UpdateBridge();
@@ -151,6 +153,7 @@ public partial class MainWindow : Window
         correctionDraft = settings;
         UpdateCorrection();
         RefreshOverlayProfiles();
+        RefreshGameProfiles();
         UpdateStatus();
         UpdateBridge();
     }
@@ -1052,6 +1055,7 @@ public partial class MainWindow : Window
         BridgeError.Text = bridge.ErrorStatus;
         BridgeSelection.Text = bridge.SelectionStatus;
         BridgeListenerButton.IsEnabled = backendReady && bridge.ListenerAvailable;
+        GameProfile.IsEnabled = backendReady && GameProfileChangeAllowed();
         BridgeOverlayButton.IsEnabled = backendReady && bridge.OverlayAvailable;
         BridgeSelectionButton.IsEnabled = backendReady && bridge.SelectionAvailable;
         BridgeClickButton.IsEnabled = backendReady && bridge.ClickAvailable;
@@ -1080,11 +1084,12 @@ public partial class MainWindow : Window
             bridge.Stop();
             return;
         }
+        if (!bridge.Profile.ListenerAvailable) return;
         try { bridge.Start(); }
         catch (SocketException ex) when (bridge.ActiveBridge == null)
         {
             new ErrorWindow(this, "Game bridge",
-                $"Could not listen on localhost:{GameBridge.DefaultPort}: {ex.Message}").ShowDialog();
+                $"Could not listen on localhost:{bridge.Profile.Port}: {ex.Message}").ShowDialog();
         }
     }
 
@@ -1105,6 +1110,45 @@ public partial class MainWindow : Window
         if (backendReady && bridge.ActiveBridge != null &&
             bridge.Selection.SelectionRequested && !bridge.Selection.Recording) bridge.ToggleClicks();
     }
+    // Profiles change only while the listener is stopped and no recording runs (ROADMAP 3.4).
+    private bool GameProfileChangeAllowed()
+    {
+        GameBridgeController bridge = services.GameBridgeController;
+        return bridge.ActiveBridge == null && !bridge.Selection.Recording;
+    }
+
+    private void RefreshGameProfiles(string? message = null)
+    {
+        IGameProfile selected = services.GameBridgeController.Profile;
+        updatingGameProfiles = true;
+        try
+        {
+            if (GameProfile.ItemsSource == null)
+                GameProfile.ItemsSource = GameProfileRegistry.All.Select(profile => profile.DisplayName).ToArray();
+            GameProfile.SelectedItem = selected.DisplayName;
+        }
+        finally { updatingGameProfiles = false; }
+        GameProfileMessage.Text = message ?? selected.Description;
+    }
+
+    private void GameProfileChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (!backendReady || updatingGameProfiles || GameProfile.SelectedItem is not string name) return;
+        IGameProfile profile = GameProfileRegistry.All.First(item => item.DisplayName == name);
+        AppSettings current = services.Settings;
+        if (current.GameProfile == profile.Id) return;
+        if (!GameProfileChangeAllowed())
+        {
+            RefreshGameProfiles("Stop the game listener and any recording before changing the game profile.");
+            return;
+        }
+        string? error;
+        try { error = services.ApplySettings(current with { GameProfile = profile.Id }); }
+        catch (System.IO.InvalidDataException ex) { error = ex.Message; }
+        RefreshGameProfiles(error == null ? null : $"Could not select game profile: {error}");
+        UpdateBridge();
+    }
+
     private void PreviewProfileAction(object sender, RoutedEventArgs e) =>
         GameProfileMessage.Text = ReferenceEquals(sender, AddGameProfileButton)
             ? "Adding game profiles is not implemented yet. The current profile remains unchanged."
