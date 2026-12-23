@@ -62,6 +62,7 @@ namespace DrgGaze
         {
             m_pawns.clear();
             m_tracked.clear();
+            m_weapons.clear();
             m_functions.clear();
             m_game_instance = nullptr;
             m_since_scan_s = kRescanIntervalS;
@@ -71,6 +72,7 @@ namespace DrgGaze
         {
             m_pawns.erase(actor);
             m_tracked.erase(actor);
+            m_weapons.erase(actor);
         }
 
         auto tick(UObject* controller, float dt, uint64_t (*next_seq)(void*), void* seq_ctx) -> void
@@ -91,6 +93,7 @@ namespace DrgGaze
                 return;
             }
             m_since_frame_s = 0.0;
+            update_shots(controller, next_seq, seq_ctx);
             build_frame(controller, next_seq, seq_ctx);
         }
 
@@ -122,6 +125,7 @@ namespace DrgGaze
         FunctionCache m_functions{};
         std::unordered_set<UObject*> m_pawns{};
         std::unordered_map<UObject*, Tracked> m_tracked{};
+        std::unordered_map<UObject*, int32_t> m_weapons{}; // weapon -> last ClipCount, -1 unknown
         UObject* m_game_instance{nullptr};
         double m_since_frame_s{0.0};
         double m_since_scan_s{kRescanIntervalS};
@@ -140,6 +144,15 @@ namespace DrgGaze
                 if (pawn && pawn->GetName().find(STR("Default__")) == StringType::npos)
                 {
                     m_pawns.insert(pawn);
+                }
+            }
+            found.clear();
+            UObjectGlobals::FindAllOf(STR("AmmoDrivenWeapon"), found);
+            for (UObject* weapon : found)
+            {
+                if (weapon && weapon->GetName().find(STR("Default__")) == StringType::npos)
+                {
+                    m_weapons.try_emplace(weapon, -1);
                 }
             }
             if (!m_game_instance)
@@ -208,6 +221,46 @@ namespace DrgGaze
             }
             t.last_health = health;
             t.alive = alive;
+        }
+
+        // Poll the clip of the local player's weapons at the frame rate: a drop is a
+        // "shot" event with the ammo used since the last check (continuous weapons
+        // such as the flamethrower report one event per frame, not per tick).
+        // Reloads and resupply raise the clip and are ignored.
+        auto update_shots(UObject* controller, uint64_t (*next_seq)(void*), void* seq_ctx) -> void
+        {
+            UObject* pawn = nullptr;
+            if (auto* p = controller->GetValuePtrByPropertyNameInChain<UObject*>(STR("Pawn")))
+            {
+                pawn = *p;
+            }
+            for (auto& [weapon, last_clip] : m_weapons)
+            {
+                UObject* owner = nullptr;
+                if (auto* p = weapon->GetValuePtrByPropertyNameInChain<UObject*>(STR("Owner")))
+                {
+                    owner = *p;
+                }
+                auto* clip_ptr = weapon->GetValuePtrByPropertyNameInChain<int32_t>(STR("ClipCount"));
+                if (!clip_ptr || !owner || (owner != pawn && owner != controller))
+                {
+                    last_clip = -1;
+                    continue;
+                }
+                const int32_t clip = *clip_ptr;
+                if (last_clip >= 0 && clip < last_clip)
+                {
+                    int32_t ammo = 0;
+                    if (auto* p = weapon->GetValuePtrByPropertyNameInChain<int32_t>(STR("AmmoCount")))
+                    {
+                        ammo = *p;
+                    }
+                    m_send(std::format(R"({{"k":"drg_event","v":1,"seq":{},"t_us":{},"type":"shot","weapon":"{}","used":{},"clip":{},"ammo":{}}})",
+                                       next_seq(seq_ctx), m_now_us(), narrow(weapon->GetClassPrivate()->GetName()),
+                                       last_clip - clip, clip, ammo));
+                }
+                last_clip = clip;
+            }
         }
 
         static auto enemy_id(UObject* pawn) -> std::string

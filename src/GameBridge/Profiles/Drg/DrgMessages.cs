@@ -43,7 +43,11 @@ internal sealed record DrgEvent(
     [property: JsonPropertyName("amount")] double? Amount = null,
     [property: JsonPropertyName("health")] double? Health = null,
     [property: JsonPropertyName("map")] string? Map = null,
-    [property: JsonPropertyName("t_us")] long? ModTimeUs = null);
+    [property: JsonPropertyName("t_us")] long? ModTimeUs = null,
+    [property: JsonPropertyName("weapon")] string? Weapon = null,
+    [property: JsonPropertyName("used")] int? AmmoUsed = null,
+    [property: JsonPropertyName("clip")] int? Clip = null,
+    [property: JsonPropertyName("ammo")] int? Ammo = null);
 
 internal sealed record DrgHeartbeat(
     [property: JsonPropertyName("seq"), JsonRequired] long Seq,
@@ -117,7 +121,8 @@ internal static class DrgProtocol
     {
         if (!EventTypes.Contains(drgEvent.Type) ||
             (drgEvent.Amount is double amount && !double.IsFinite(amount)) ||
-            (drgEvent.Health is double health && !double.IsFinite(health)))
+            (drgEvent.Health is double health && !double.IsFinite(health)) ||
+            (drgEvent.Type == "shot" && (string.IsNullOrWhiteSpace(drgEvent.Weapon) || drgEvent.AmmoUsed is not > 0)))
             throw new JsonException("Invalid event.");
     }
 

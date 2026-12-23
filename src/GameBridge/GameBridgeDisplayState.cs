@@ -73,7 +73,8 @@ internal sealed record GameBridgeDisplayState(
                 click = $"Last event: {drgEvent.Type}" + (drgEvent.TargetId is string target ? $" | Target: {target}" : "") +
                     (drgEvent.Amount is double amount ? $" | Damage: {amount:0.#}" : "") +
                     (drgEvent.Health is double health ? $" | Health: {health:0.#}" : "") +
-                    (drgEvent.Map is string map ? $" | Map: {map}" : "");
+                    (drgEvent.Map is string map ? $" | Map: {map}" : "") +
+                    (drgEvent.Weapon is string weapon ? $" | Weapon: {weapon} ({drgEvent.AmmoUsed} used, clip {drgEvent.Clip})" : "");
             else if (current.LastClick is GameClick lastClick)
                 click = $"Last click: {lastClick.Button} at {lastClick.Cursor[0]:0.##}, {lastClick.Cursor[1]:0.##} | " +
                     $"Element: {lastClick.NodeId ?? "(none)"} | Screen: {lastClick.Screen} | " +

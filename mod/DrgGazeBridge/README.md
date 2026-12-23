@@ -6,12 +6,12 @@ technical design are in section 3 of [docs/ROADMAP.md](../../docs/ROADMAP.md).
 
 ## Status
 
-Stage D1 (version 0.3.0, passive bridge). The mod sends to Heimdall over UDP
+Stage D1 (version 0.4.0, passive bridge). The mod sends to Heimdall over UDP
 localhost (port 47322):
 
 ```jsonc
 // every 500 ms; unreal: Unreal initialized, pc: local PlayerController found
-{"k":"drg_heartbeat","v":1,"seq":42,"mod":"0.3.0","unreal":true,"pc":true}
+{"k":"drg_heartbeat","v":1,"seq":42,"mod":"0.4.0","unreal":true,"pc":true}
 // about 60 Hz: game window client area, viewport, camera, session and the
 // hostile, living pawns in front of the camera (at most 64 nearest, 150 m).
 // aim and rect are virtual-screen pixels (window client origin + projection).
@@ -27,6 +27,9 @@ localhost (port 47322):
 {"k":"drg_event","v":1,"seq":46,"t_us":600869677962,"type":"damage","target_id":"e_1f2a3b4c","amount":12.00,"health":30.00}
 {"k":"drg_event","v":1,"seq":47,"t_us":600869677962,"type":"death","target_id":"e_1f2a3b4c"}
 {"k":"drg_event","v":1,"seq":48,"t_us":600869677962,"type":"mission_start","map":"..."}
+// shot: the clip of one of the local player's weapons dropped since the last
+// frame (one event per shot for single-shot weapons, per frame for sprays)
+{"k":"drg_event","v":1,"seq":49,"t_us":600869677962,"type":"shot","weapon":"WPN_Pistol_A_C","used":1,"clip":8,"ammo":96}
 // every frame while a local PlayerController exists (aim-path spike)
 {"k":"drg_rot","v":1,"seq":43,"t_us":600869677962,"dt":0.00694,"pitch":-3.1,"yaw":83.68}
 // on F7 / F8 (spike rotations)
@@ -41,7 +44,7 @@ turns it 45° right at most 180°/s, easing out near the target.
 
 Heimdall's Deep Rock Galactic profile receives these messages, shows the
 enemies in its debug overlay (green with, gray without line of sight) and
-records frames and events. A `shot` event is not implemented yet.
+records frames and events.
 
 Planned next: the return channel `lock` / `release` / `heartbeat` on port
 47323. The verified DRG class names are in section 3.7 of the roadmap.

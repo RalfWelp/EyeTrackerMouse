@@ -148,6 +148,8 @@ internal static class GameProfileTests
         Check(ParseDrg("""{"k":"drg_event","v":1,"seq":8,"type":"damage","target_id":"e_1a","amount":12.5,"health":30}""")
                   is DrgEvent { Type: "damage", TargetId: "e_1a", Amount: 12.5, Health: 30 } &&
               ParseDrg("""{"k":"drg_event","seq":9,"type":"mission_start","map":"Cave_01"}""") is DrgEvent { Map: "Cave_01" } &&
+              ParseDrg("""{"k":"drg_event","v":1,"seq":10,"t_us":5,"type":"shot","weapon":"WPN_Pistol_A_C","used":1,"clip":11,"ammo":96}""")
+                  is DrgEvent { Type: "shot", Weapon: "WPN_Pistol_A_C", AmmoUsed: 1, Clip: 11, Ammo: 96 } &&
               ParseDrg("""{"k":"drg_heartbeat","v":1,"seq":1,"mod":"0.3.0","unreal":true,"pc":true}""")
                   is DrgHeartbeat { Mod: "0.3.0", Unreal: true, PlayerController: true } &&
               ParseDrg("""{"k":"drg_rot","seq":2,"pitch":1,"yaw":2}""") is DrgDiagnostic { Kind: "drg_rot" } &&
@@ -164,6 +166,8 @@ internal static class GameProfileTests
             ("missing enemy id", Frame.Replace("\"id\":\"e_2b\",", "")),
             ("empty window", Frame.Replace("\"w\":1920", "\"w\":0")),
             ("unknown event", """{"k":"drg_event","seq":1,"type":"explode"}"""),
+            ("shot without weapon", """{"k":"drg_event","seq":1,"type":"shot","used":1}"""),
+            ("shot without ammo used", """{"k":"drg_event","seq":1,"type":"shot","weapon":"WPN_Pistol_A_C","used":0}"""),
             ("heartbeat without mod", """{"k":"drg_heartbeat","seq":1,"mod":" ","unreal":true}"""),
         })
             Expect<JsonException>(() => ParseDrg(json), $"Deep Rock Galactic parser rejects {name}");

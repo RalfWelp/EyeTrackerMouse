@@ -3,7 +3,7 @@
 // Scope:
 //   - heartbeat to Heimdall every 500 ms (drg_heartbeat)
 //   - D1: camera, session and enemies on screen at 60 Hz (drg_frame), damage,
-//     death and mission start/end (drg_event); see FrameSource.hpp
+//     death, shots and mission start/end (drg_event); see FrameSource.hpp
 //   - aim-path spike: report the local player's control rotation every frame
 //     (drg_rot) and rotate it on a hotkey, either in one step (F7) or with a
 //     limited angular speed (F8). tools/aim-spike.ps1 measures the SendInput
@@ -43,7 +43,7 @@ using namespace RC::Unreal;
 
 namespace
 {
-    constexpr const char* kModVersion = "0.3.1";
+    constexpr const char* kModVersion = "0.4.0";
     constexpr const char* kHost = "127.0.0.1";
     constexpr uint16_t kAppPort = 47322;
     constexpr auto kHeartbeatInterval = std::chrono::milliseconds(500);
@@ -293,7 +293,7 @@ class DrgGazeBridge : public CppUserModBase
     DrgGazeBridge() : CppUserModBase()
     {
         ModName = STR("DrgGazeBridge");
-        ModVersion = STR("0.3.1");
+        ModVersion = STR("0.4.0");
         ModDescription = STR("Project Heimdall gaze bridge for Deep Rock Galactic");
         ModAuthors = STR("Ralf Welp");
 

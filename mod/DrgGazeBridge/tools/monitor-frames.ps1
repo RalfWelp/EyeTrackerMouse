@@ -105,7 +105,13 @@ public static class DrgMonitor
                 {
                     Events++; TotalEvents++;
                     var tm = Regex.Match(s, "\"type\":\"([a-z_]+)\"");
-                    LastEvents += (tm.Success ? tm.Groups[1].Value : "?") + " ";
+                    string type = tm.Success ? tm.Groups[1].Value : "?";
+                    if (type == "shot")
+                    {
+                        var wm = Regex.Match(s, "\"weapon\":\"([^\"]*)\",\"used\":(\\d+),\"clip\":(\\d+)");
+                        if (wm.Success) type += "(" + wm.Groups[1].Value + " -" + wm.Groups[2].Value + " clip " + wm.Groups[3].Value + ")";
+                    }
+                    LastEvents += type + " ";
                 }
             }
         }

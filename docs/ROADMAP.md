@@ -408,10 +408,16 @@ als leeres Profil wählbar.
   Beim schnellen Drehen hängt das Overlay
   sichtbar nach (Heimdall-Timer 25 ms plus Übertragung); für die Anzeige
   unkritisch, für D2 zu messen.
-- [ ] Mod sendet `drg_event` für Schuss, Treffer, Kill, Missionsstart und
-  -ende (Treffer und Kill dienen später als Labels). 0.3.0 sendet `damage`
-  und `death` (aus Lebenspunkt-Abfrage je Gegner) sowie `mission_start` und
-  `mission_end` (Kartenwechsel); `shot` fehlt noch.
+- [x] Mod sendet `drg_event` für Schuss, Treffer, Kill, Missionsstart und
+  -ende (Treffer und Kill dienen später als Labels). `damage` und `death`
+  kommen aus der Lebenspunkt-Abfrage je Gegner, `mission_start` und
+  `mission_end` aus dem Kartenwechsel. `shot` (0.4.0) kommt aus dem
+  Magazinzähler (`ClipCount`) der Waffen des eigenen Zwergs (`Owner` ist
+  Pawn oder Controller), mit Frame-Rate abgefragt; Dauerfeuer meldet den
+  Verbrauch je Abfrage. Test 2026-12-23: Pistole ein Event je Schuss,
+  Cryo-Kanone etwa 9 Events/s mit lückenlosem Zähler; Nachladen nicht im
+  Mitschnitt. Auffällig: Sichtlinie in diesem Lauf fast immer falsch
+  (Swarmer aus 3,8 m nur 2 %), in D2 zuerst prüfen.
 - [x] Heimdall: DRG-Parser mit Validierung und Grenzwerten wie bei StS2;
   Prozessprüfung auf das DRG-Fenster; Statusanzeige auf der
   Game-Bridge-Seite. `DrgMessages.cs` (`drg_frame`, `drg_event`,
