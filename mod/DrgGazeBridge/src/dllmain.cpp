@@ -1,7 +1,9 @@
 // DrgGazeBridge - Deep Rock Galactic mod for Project Heimdall (stage D0).
 //
-// D0 scope:
+// Scope:
 //   - heartbeat to Heimdall every 500 ms (drg_heartbeat)
+//   - D1: camera, session and enemies on screen at 60 Hz (drg_frame), damage,
+//     death and mission start/end (drg_event); see FrameSource.hpp
 //   - aim-path spike: report the local player's control rotation every frame
 //     (drg_rot) and rotate it on a hotkey, either in one step (F7) or with a
 //     limited angular speed (F8). tools/aim-spike.ps1 measures the SendInput
@@ -34,12 +36,14 @@
 #include <Unreal/UObject.hpp>
 #include <Unreal/UObjectGlobals.hpp>
 
+#include "FrameSource.hpp"
+
 using namespace RC;
 using namespace RC::Unreal;
 
 namespace
 {
-    constexpr const char* kModVersion = "0.2.0";
+    constexpr const char* kModVersion = "0.3.1";
     constexpr const char* kHost = "127.0.0.1";
     constexpr uint16_t kAppPort = 47322;
     constexpr auto kHeartbeatInterval = std::chrono::milliseconds(500);
@@ -102,6 +106,13 @@ class DrgGazeBridge : public CppUserModBase
     bool m_smooth_active{false};
     float m_smooth_target_yaw{0.0f};
     int64_t m_smooth_start_us{0};
+
+    DrgGaze::FrameSource m_frames{[this](const std::string& msg) { send(msg); }, [] { return now_us(); }};
+
+    static auto next_seq(void* self) -> uint64_t
+    {
+        return ++static_cast<DrgGazeBridge*>(self)->m_seq;
+    }
 
     // Requests from the input thread, consumed on the game thread.
     std::atomic<bool> m_req_step{false};
@@ -214,6 +225,8 @@ class DrgGazeBridge : public CppUserModBase
             }
         }
 
+        m_frames.tick(m_controller, dt, &DrgGazeBridge::next_seq, this);
+
         Rot rot{};
         if (!read_rotation(rot))
         {
@@ -269,6 +282,7 @@ class DrgGazeBridge : public CppUserModBase
 
     auto forget_controller() -> void
     {
+        m_frames.reset();
         m_controller = nullptr;
         m_set_control_rotation = nullptr;
         m_smooth_active = false;
@@ -279,7 +293,7 @@ class DrgGazeBridge : public CppUserModBase
     DrgGazeBridge() : CppUserModBase()
     {
         ModName = STR("DrgGazeBridge");
-        ModVersion = STR("0.2.0");
+        ModVersion = STR("0.3.1");
         ModDescription = STR("Project Heimdall gaze bridge for Deep Rock Galactic");
         ModAuthors = STR("Ralf Welp");
 
@@ -322,6 +336,10 @@ class DrgGazeBridge : public CppUserModBase
                     if (actor && actor == m_controller)
                     {
                         forget_controller();
+                    }
+                    else if (actor)
+                    {
+                        m_frames.on_end_play(actor);
                     }
                 },
                 {false, true, STR("DrgGazeBridge"), STR("EndPlay")});

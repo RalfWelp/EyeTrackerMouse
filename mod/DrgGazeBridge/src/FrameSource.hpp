@@ -1,0 +1,477 @@
+// Builds drg_frame (camera, session, enemies on screen) and drg_event messages on the
+// game thread. Stage D1, see docs/ROADMAP.md, sections 3.1 and 3.5. Class names were
+// verified against the D0 header dump (section 3.7).
+#pragma once
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <Windows.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <format>
+#include <functional>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include <Unreal/UObjectGlobals.hpp>
+
+#include "Reflect.hpp"
+
+namespace DrgGaze
+{
+    // EPawnAttitude (FSD_enums.hpp): Friendly 0, Neutral 1, Hostile 2.
+    constexpr uint8_t kAttitudeHostile = 2;
+    constexpr double kFrameIntervalS = 1.0 / 60.0;
+    constexpr double kRescanIntervalS = 1.0;
+    constexpr size_t kMaxEnemies = 64;
+    constexpr float kMaxDistance = 15000.0f; // 150 m in Unreal units (cm)
+
+    inline auto narrow(const StringType& s) -> std::string
+    {
+        std::string out;
+        out.reserve(s.size());
+        for (auto c : s)
+        {
+            // Class and map names are ASCII; replace anything else instead of escaping.
+            out.push_back(c >= 0x20 && c < 0x7F && c != '"' && c != '\\' ? static_cast<char>(c) : '_');
+        }
+        return out;
+    }
+
+    inline auto finite(float v) -> bool
+    {
+        return std::isfinite(v);
+    }
+
+    class FrameSource
+    {
+      public:
+        using Sender = std::function<void(const std::string&)>;
+        using Clock = std::function<int64_t()>;
+
+        FrameSource(Sender send, Clock now_us) : m_send(std::move(send)), m_now_us(std::move(now_us))
+        {
+        }
+
+        // Level change: all actor pointers become invalid.
+        auto reset() -> void
+        {
+            m_pawns.clear();
+            m_tracked.clear();
+            m_functions.clear();
+            m_game_instance = nullptr;
+            m_since_scan_s = kRescanIntervalS;
+        }
+
+        auto on_end_play(UObject* actor) -> void
+        {
+            m_pawns.erase(actor);
+            m_tracked.erase(actor);
+        }
+
+        auto tick(UObject* controller, float dt, uint64_t (*next_seq)(void*), void* seq_ctx) -> void
+        {
+            m_since_frame_s += dt;
+            m_since_scan_s += dt;
+            if (!controller)
+            {
+                return;
+            }
+            if (m_since_scan_s >= kRescanIntervalS)
+            {
+                m_since_scan_s = 0.0;
+                rescan();
+            }
+            if (m_since_frame_s < kFrameIntervalS)
+            {
+                return;
+            }
+            m_since_frame_s = 0.0;
+            build_frame(controller, next_seq, seq_ctx);
+        }
+
+        [[nodiscard]] auto last_frame_bytes() const -> size_t
+        {
+            return m_last_frame_bytes;
+        }
+
+      private:
+        struct Tracked
+        {
+            UObject* health{nullptr};
+            float last_health{-1.0f};
+            bool alive{true};
+            bool hostile{false};
+        };
+
+        struct Enemy
+        {
+            UObject* pawn;
+            StringType cls;
+            Vec3 origin;
+            Vec3 extent;
+            float dist;
+        };
+
+        Sender m_send;
+        Clock m_now_us;
+        FunctionCache m_functions{};
+        std::unordered_set<UObject*> m_pawns{};
+        std::unordered_map<UObject*, Tracked> m_tracked{};
+        UObject* m_game_instance{nullptr};
+        double m_since_frame_s{0.0};
+        double m_since_scan_s{kRescanIntervalS};
+        std::string m_last_map{};
+        bool m_last_in_mission{false};
+        size_t m_last_frame_bytes{0};
+
+        // Pawns appear and disappear constantly; a periodic scan adds new ones,
+        // EndPlay removes destroyed ones before their memory goes away.
+        auto rescan() -> void
+        {
+            std::vector<UObject*> found{};
+            UObjectGlobals::FindAllOf(STR("FSDPawn"), found);
+            for (UObject* pawn : found)
+            {
+                if (pawn && pawn->GetName().find(STR("Default__")) == StringType::npos)
+                {
+                    m_pawns.insert(pawn);
+                }
+            }
+            if (!m_game_instance)
+            {
+                m_game_instance = UObjectGlobals::FindFirstOf(STR("FSDGameInstance"));
+            }
+        }
+
+        auto call_bool(UObject* obj, const CharType* fn_name, bool fallback) -> bool
+        {
+            Call call(obj, m_functions.get(obj, fn_name));
+            bool value = fallback;
+            if (call.invoke())
+            {
+                call.result(value);
+            }
+            return value;
+        }
+
+        auto tracked(UObject* pawn) -> Tracked&
+        {
+            auto it = m_tracked.find(pawn);
+            if (it != m_tracked.end())
+            {
+                return it->second;
+            }
+            Tracked t{};
+            Call attitude(pawn, m_functions.get(pawn, STR("GetAttitude")));
+            uint8_t value = 0;
+            if (attitude.invoke() && attitude.result(value))
+            {
+                t.hostile = value == kAttitudeHostile;
+            }
+            Call health(pawn, m_functions.get(pawn, STR("GetHealthComponent")));
+            if (health.invoke())
+            {
+                health.result(t.health);
+            }
+            return m_tracked.emplace(pawn, t).first->second;
+        }
+
+        // Poll health: a drop is a damage event, alive -> dead a death event.
+        auto update_health(UObject* pawn, Tracked& t, uint64_t (*next_seq)(void*), void* seq_ctx) -> void
+        {
+            if (!t.health)
+            {
+                return;
+            }
+            float health = 0.0f;
+            Call get(t.health, m_functions.get(t.health, STR("GetHealth")));
+            if (!get.invoke() || !get.result(health) || !finite(health))
+            {
+                return;
+            }
+            bool alive = call_bool(t.health, STR("IsAlive"), true);
+            const std::string id = enemy_id(pawn);
+            if (t.last_health >= 0.0f && health < t.last_health - 0.01f)
+            {
+                m_send(std::format(R"({{"k":"drg_event","v":1,"seq":{},"t_us":{},"type":"damage","target_id":"{}","amount":{:.2f},"health":{:.2f}}})",
+                                   next_seq(seq_ctx), m_now_us(), id, t.last_health - health, health));
+            }
+            if (t.alive && !alive)
+            {
+                m_send(std::format(R"({{"k":"drg_event","v":1,"seq":{},"t_us":{},"type":"death","target_id":"{}"}})",
+                                   next_seq(seq_ctx), m_now_us(), id));
+            }
+            t.last_health = health;
+            t.alive = alive;
+        }
+
+        static auto enemy_id(UObject* pawn) -> std::string
+        {
+            return std::format("e_{:x}", reinterpret_cast<uintptr_t>(pawn));
+        }
+
+        auto project(UObject* controller, const Vec3& world, Vec2& screen) -> bool
+        {
+            Call call(controller, m_functions.get(controller, STR("ProjectWorldLocationToScreen")));
+            call.set(STR("WorldLocation"), world).set(STR("bPlayerViewportRelative"), false);
+            bool ok = false;
+            return call.invoke() && call.result(ok) && ok && call.get(STR("ScreenLocation"), screen) &&
+                   finite(screen.X) && finite(screen.Y);
+        }
+
+        // The game window's client area in screen pixels and its DPI scale.
+        static auto game_window(RECT& client, double& scale) -> bool
+        {
+            struct Search
+            {
+                DWORD pid;
+                HWND found;
+            } search{GetCurrentProcessId(), nullptr};
+            EnumWindows(
+                    [](HWND hwnd, LPARAM lp) -> BOOL {
+                        auto* s = reinterpret_cast<Search*>(lp);
+                        DWORD pid = 0;
+                        GetWindowThreadProcessId(hwnd, &pid);
+                        wchar_t cls[64]{};
+                        GetClassNameW(hwnd, cls, 64);
+                        if (pid == s->pid && IsWindowVisible(hwnd) && std::wstring_view(cls) == L"UnrealWindow")
+                        {
+                            s->found = hwnd;
+                            return FALSE;
+                        }
+                        return TRUE;
+                    },
+                    reinterpret_cast<LPARAM>(&search));
+            if (!search.found || !GetClientRect(search.found, &client))
+            {
+                return false;
+            }
+            POINT origin{0, 0};
+            ClientToScreen(search.found, &origin);
+            OffsetRect(&client, origin.x, origin.y);
+            UINT dpi = GetDpiForWindow(search.found);
+            scale = dpi ? dpi / 96.0 : 1.0;
+            return true;
+        }
+
+        static auto map_name(UObject* controller) -> std::string
+        {
+            // ".../Maps/X/LVL_Name.LVL_Name:PersistentLevel.Controller" -> "LVL_Name"
+            const StringType full = controller->GetFullName();
+            size_t colon = full.find(STR(':'));
+            StringType path = full.substr(0, colon);
+            size_t dot = path.rfind(STR('.'));
+            return narrow(dot == StringType::npos ? path : path.substr(dot + 1));
+        }
+
+        auto session_json(UObject* controller, bool& in_mission) -> std::string
+        {
+            bool solo = false;
+            bool private_server = false;
+            if (m_game_instance)
+            {
+                if (auto* p = m_game_instance->GetValuePtrByPropertyNameInChain<bool>(STR("SoloSession")))
+                {
+                    solo = *p;
+                }
+                if (auto* p = m_game_instance->GetValuePtrByPropertyNameInChain<bool>(STR("FSDPrivateServer")))
+                {
+                    private_server = *p;
+                }
+            }
+            // AActor::Role: ROLE_Authority (3) on the server, AutonomousProxy (2) on a client.
+            uint8_t role = 0;
+            if (auto* p = controller->GetValuePtrByPropertyNameInChain<uint8_t>(STR("Role")))
+            {
+                role = *p;
+            }
+            const char* mode = solo ? "solo" : role == 3 ? "host" : "client";
+            std::string map = map_name(controller);
+            in_mission = map.find("SpaceRig") == std::string::npos && map.find("StartingScreen") == std::string::npos &&
+                         map.find("Lobby") == std::string::npos;
+            return std::format(R"({{"mode":"{}","in_mission":{},"private":{},"map":"{}"}})",
+                               mode, in_mission ? "true" : "false", private_server ? "true" : "false", map);
+        }
+
+        auto build_frame(UObject* controller, uint64_t (*next_seq)(void*), void* seq_ctx) -> void
+        {
+            // Camera.
+            UObject* camera = nullptr;
+            if (auto* p = controller->GetValuePtrByPropertyNameInChain<UObject*>(STR("PlayerCameraManager")))
+            {
+                camera = *p;
+            }
+            if (!camera)
+            {
+                return;
+            }
+            Vec3 cam_pos{};
+            Rot3 cam_rot{};
+            float fov = 0.0f;
+            {
+                Call c(camera, m_functions.get(camera, STR("GetCameraLocation")));
+                if (!c.invoke() || !c.result(cam_pos))
+                {
+                    return;
+                }
+            }
+            {
+                Call c(camera, m_functions.get(camera, STR("GetCameraRotation")));
+                c.invoke();
+                c.result(cam_rot);
+            }
+            {
+                Call c(camera, m_functions.get(camera, STR("GetFOVAngle")));
+                c.invoke();
+                c.result(fov);
+            }
+            const float pitch = cam_rot.Pitch * 3.14159265f / 180.0f;
+            const float yaw = cam_rot.Yaw * 3.14159265f / 180.0f;
+            const Vec3 forward{std::cos(pitch) * std::cos(yaw), std::cos(pitch) * std::sin(yaw), std::sin(pitch)};
+            const Vec3 right{-std::sin(yaw), std::cos(yaw), 0.0f};
+
+            // Window and viewport.
+            RECT client{};
+            double scale = 1.0;
+            const bool have_window = game_window(client, scale);
+            int32_t vp[2]{0, 0};
+            {
+                Call c(controller, m_functions.get(controller, STR("GetViewportSize")));
+                c.invoke();
+                c.get(STR("SizeX"), vp[0]);
+                c.get(STR("SizeY"), vp[1]);
+            }
+
+            bool in_mission = false;
+            const std::string session = session_json(controller, in_mission);
+            std::string map = map_name(controller);
+            if (map != m_last_map || in_mission != m_last_in_mission)
+            {
+                if (m_last_in_mission && (!in_mission || map != m_last_map))
+                {
+                    m_send(std::format(R"({{"k":"drg_event","v":1,"seq":{},"t_us":{},"type":"mission_end","map":"{}"}})",
+                                       next_seq(seq_ctx), m_now_us(), m_last_map));
+                }
+                if (in_mission)
+                {
+                    m_send(std::format(R"({{"k":"drg_event","v":1,"seq":{},"t_us":{},"type":"mission_start","map":"{}"}})",
+                                       next_seq(seq_ctx), m_now_us(), map));
+                }
+                m_last_map = map;
+                m_last_in_mission = in_mission;
+            }
+
+            // Enemies: hostile, alive, in front of the camera, within range.
+            std::vector<Enemy> enemies{};
+            for (UObject* pawn : m_pawns)
+            {
+                Tracked& t = tracked(pawn);
+                if (!t.hostile)
+                {
+                    continue;
+                }
+                update_health(pawn, t, next_seq, seq_ctx);
+                if (!t.alive)
+                {
+                    continue;
+                }
+                Call bounds(pawn, m_functions.get(pawn, STR("GetActorBounds")));
+                bounds.set(STR("bOnlyCollidingComponents"), true);
+                Vec3 origin{}, extent{};
+                if (!bounds.invoke() || !bounds.get(STR("Origin"), origin) || !bounds.get(STR("BoxExtent"), extent))
+                {
+                    continue;
+                }
+                const Vec3 d{origin.X - cam_pos.X, origin.Y - cam_pos.Y, origin.Z - cam_pos.Z};
+                const float dist = std::sqrt(d.X * d.X + d.Y * d.Y + d.Z * d.Z);
+                if (!finite(dist) || dist > kMaxDistance || d.X * forward.X + d.Y * forward.Y + d.Z * forward.Z <= 0.0f)
+                {
+                    continue;
+                }
+                enemies.push_back({pawn, pawn->GetClassPrivate()->GetName(), origin, extent, dist});
+            }
+            std::sort(enemies.begin(), enemies.end(), [](const Enemy& a, const Enemy& b) { return a.dist < b.dist; });
+            if (enemies.size() > kMaxEnemies)
+            {
+                enemies.resize(kMaxEnemies);
+            }
+
+            const float off_x = have_window ? static_cast<float>(client.left) : 0.0f;
+            const float off_y = have_window ? static_cast<float>(client.top) : 0.0f;
+            std::string list{};
+            size_t count = 0;
+            for (const Enemy& e : enemies)
+            {
+                Vec2 aim{};
+                if (!project(controller, e.origin, aim))
+                {
+                    continue;
+                }
+                // Screen box from four view-aligned points (horizontal half-extent along the
+                // camera's right vector, vertical half-extent along world Z). They lie at about
+                // the depth of the centre, so close enemies do not blow the box up the way
+                // world-box corners near or behind the camera plane do.
+                const float half_w = std::sqrt(e.extent.X * e.extent.X + e.extent.Y * e.extent.Y);
+                const Vec3 points[4]{
+                        {e.origin.X + right.X * half_w, e.origin.Y + right.Y * half_w, e.origin.Z},
+                        {e.origin.X - right.X * half_w, e.origin.Y - right.Y * half_w, e.origin.Z},
+                        {e.origin.X, e.origin.Y, e.origin.Z + e.extent.Z},
+                        {e.origin.X, e.origin.Y, e.origin.Z - e.extent.Z}};
+                float min_x = aim.X, min_y = aim.Y, max_x = aim.X, max_y = aim.Y;
+                for (const Vec3& point : points)
+                {
+                    Vec2 s{};
+                    if (project(controller, point, s))
+                    {
+                        min_x = std::min(min_x, s.X);
+                        min_y = std::min(min_y, s.Y);
+                        max_x = std::max(max_x, s.X);
+                        max_y = std::max(max_y, s.Y);
+                    }
+                }
+                // Skip enemies whose box lies completely outside the viewport.
+                if (vp[0] > 0 && vp[1] > 0 && (max_x < 0 || max_y < 0 || min_x > vp[0] || min_y > vp[1]))
+                {
+                    continue;
+                }
+                // Clamp to the viewport: the box is for display and gaze matching on screen.
+                if (vp[0] > 0 && vp[1] > 0)
+                {
+                    min_x = std::clamp(min_x, 0.0f, static_cast<float>(vp[0]));
+                    max_x = std::clamp(max_x, 0.0f, static_cast<float>(vp[0]));
+                    min_y = std::clamp(min_y, 0.0f, static_cast<float>(vp[1]));
+                    max_y = std::clamp(max_y, 0.0f, static_cast<float>(vp[1]));
+                }
+                Call los(controller, m_functions.get(controller, STR("LineOfSightTo")));
+                los.set(STR("Other"), e.pawn);
+                bool visible = false;
+                los.invoke();
+                los.result(visible);
+
+                if (count++ > 0)
+                {
+                    list.push_back(',');
+                }
+                list += std::format(R"({{"id":"{}","cls":"{}","alive":true,"los":{},"dist":{:.1f},"aim":[{:.1f},{:.1f}],"rect":[{:.1f},{:.1f},{:.1f},{:.1f}]}})",
+                                    enemy_id(e.pawn), narrow(e.cls), visible ? "true" : "false", e.dist,
+                                    aim.X + off_x, aim.Y + off_y, min_x + off_x, min_y + off_y,
+                                    std::max(1.0f, max_x - min_x), std::max(1.0f, max_y - min_y));
+            }
+
+            std::string frame = std::format(
+                    R"({{"k":"drg_frame","v":1,"seq":{},"t_us":{},"win":{{"x":{},"y":{},"w":{},"h":{},"scale":{:.3f}}},"vp":[{},{}],"cam":{{"pos":[{:.1f},{:.1f},{:.1f}],"rot":[{:.3f},{:.3f},{:.3f}],"fov":{:.2f}}},"session":{},"pawns":{},"enemies":[{}]}})",
+                    next_seq(seq_ctx), m_now_us(),
+                    have_window ? client.left : 0, have_window ? client.top : 0,
+                    have_window ? client.right - client.left : vp[0], have_window ? client.bottom - client.top : vp[1], scale,
+                    vp[0], vp[1], cam_pos.X, cam_pos.Y, cam_pos.Z, cam_rot.Pitch, cam_rot.Yaw, cam_rot.Roll, fov,
+                    session, m_pawns.size(), list);
+            m_last_frame_bytes = frame.size();
+            m_send(frame);
+        }
+    };
+} // namespace DrgGaze
