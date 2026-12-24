@@ -450,7 +450,7 @@ aufzeichnen; das Spiel wird nicht beeinflusst.
   UI-Abhängigkeit, mit Unit-Tests auf synthetischen Bahnen.
 - [ ] Priorität: Sichtlinie, Distanz, Winkel; das aktuelle Ziel wird
   bevorzugt (Hysterese). Gegner ohne Sichtlinie und tote Gegner sind
-  ausgeschlossen.
+  ausgeschlossen. (Beobachtung: die Sichtlinie gilt im Game als unterbrochen, wenn der Gegner auch teilweise verdeckt ist. Ein Spieler würde den Gegner aber vielleicht trotzdem identifizieren. Das führt vielleicht zu Frust, wenn der Autosnap dann nicht funktioniert. Dafür brauchen wir noch ne Lösung, Mir ist aufgefallen, dass Durch Bewegung des Spielers und der Gegner die Sichtlinie manchmal nur ganz kurz unterbrochen wird, das ist auch ein Edge-Case den wir berücksichtigen sollten)
 - [ ] Modus-Taste (Profil-Hotkey) schaltet den Aim-Lock-Modus an und aus;
   im Modus zeigt das Overlay den Favoriten, **ohne** zu zielen.
 - [ ] Mehrere passive Runs aufzeichnen; im Replay messen, wie oft der
@@ -470,7 +470,7 @@ begründet, nicht geraten.
 - [ ] Zustandsautomat in Heimdall (3.6): Idle → Kandidat → Lock → Halten →
   Freigabe. Freigabe bei eigener Mausbewegung über Schwellwert, Ziel
   tot oder ohne Sichtlinie, Blick verlässt das Ziel, Modus aus, Fokusverlust,
-  veralteten Daten, Timeout oder fehlendem Heartbeat.
+  veralteten Daten, Timeout oder fehlendem Heartbeat. (Hinweis: Hier müssen wir ein bisschen ausprobieren, wie sich das anfühlt und iterieren)
 - [ ] Sicherheitssperren auf beiden Seiten: Die Mod verweigert den Lock
   in öffentlichen Lobbys (erlaubt: solo, Freundes- oder private Lobby) und stoppt ohne Heartbeat
   sofort. Heimdall sperrt den Lock während einer passiven Aufnahme (wie
