@@ -62,7 +62,8 @@ internal sealed record GameBridgeDisplayState(
                 int visible = frame.Enemies.Count(enemy => enemy.LineOfSight);
                 snapshot = $"Map: {session.Map ?? "unknown"} | {session.Mode}{(session.Private == true ? " (private)" : "")} | " +
                     $"{(session.InMission ? "Mission" : "No mission")} | Window: {frame.Window.Width} × {frame.Window.Height} | " +
-                    $"FOV: {frame.Camera.Fov:F0}° | Enemies on screen: {frame.Enemies.Length} ({visible} in line of sight)";
+                    $"FOV: {frame.Camera.Fov:F0}° | Enemies on screen: {frame.Enemies.Length} ({visible} in line of sight) | " +
+                    selection.GazeOffsetLabel;
             }
             else if (current.Snapshot is GameSnapshot gameSnapshot)
             {

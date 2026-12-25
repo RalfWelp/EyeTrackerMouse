@@ -19,6 +19,8 @@
     <Compile Include="..\..\src\Targeting\VisibilityHold.cs" Link="VisibilityHold.cs" />
     <Compile Include="..\..\src\Targeting\ViewAngles.cs" Link="ViewAngles.cs" />
     <Compile Include="..\..\src\Targeting\GazeDwell.cs" Link="GazeDwell.cs" />
+    <Compile Include="..\..\src\Targeting\DrgSelectionReplay.cs" Link="DrgSelectionReplay.cs" />
+    <Compile Include="..\..\src\Targeting\HitOffset.cs" Link="HitOffset.cs" />
     <Compile Include="..\..\src\Recording\GazeRecorder.cs" Link="GazeRecorder.cs" />
     <Compile Include="..\..\src\Recording\GazeSample.cs" Link="GazeSample.cs" />
     <Compile Include="..\..\src\Targeting\FixationDetector.cs" Link="FixationDetector.cs" />

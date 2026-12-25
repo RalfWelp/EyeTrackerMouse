@@ -115,6 +115,8 @@ internal sealed class GameBridgeController : IDisposable
         if (!profile.ListenerAvailable)
             throw new InvalidOperationException($"The {profile.DisplayName} profile has no game listener yet.");
         bridge = createBridge(profile);
+        Selection.ResetGazeOffset();
+        bridge.DrgEventReceived += Selection.AddDrgEvent;
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -124,6 +126,7 @@ internal sealed class GameBridgeController : IDisposable
         if (Selection.Recording) throw new InvalidOperationException("Stop the recording before changing the game listener.");
         if (bridge == null) return;
         Selection.StopSelection();
+        bridge.DrgEventReceived -= Selection.AddDrgEvent;
         bridge.Dispose();
         bridge = null;
         OverlayRequested = false;

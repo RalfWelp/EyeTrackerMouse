@@ -572,10 +572,46 @@ aufzeichnen; das Spiel wird nicht beeinflusst.
   nutzen). Die Taste ist nur registriert, solange ein Aim-Lock-Profil
   lauscht und das Spiel im Vordergrund ist, und schaltet die
   Auswahl-Vorschau an und aus.
-- [ ] Mehrere passive Runs aufzeichnen; im Replay messen, wie oft der
+- [x] Mehrere passive Runs aufzeichnen; im Replay messen, wie oft der
   Favorit der Gegner ist, den man anschließend trifft (`drg_event` Treffer als
   Label), und bei welchem Radius und Verweilwert.
-- [ ] Startwerte für Radius, Verweildauer und Hysterese aus den Daten ableiten.
+  Werkzeug: `Replay --drg-select --output <neu.csv> <sitzung.jsonl> …`
+  (`src/Targeting/DrgSelectionReplay.cs`). Es spielt Blick und Frames durch
+  die Live-Kette (Sichtlinien-Haltezeit, Winkel-Ranking, `GazeDwell`) für
+  einen Parameter-Sweep (Radius 3/5/8°, Fenster 100/150/250 ms, mit und ohne
+  Blinzel-Toleranz, nur nächster Kandidat als Basis). Label sind
+  Spielertreffer: `damage` mit eigenem `shot` in den 300 ms davor (sonstiger
+  Schaden kommt von Bosco, Mitspielern oder Kälte). Gemessen wird, ob der
+  getroffene Gegner 0/150/300/500 ms vor dem Treffer Favorit war, für alle
+  Treffer und für Ersttreffer (nach 1 s ohne Treffer auf ihn). Dazu kommt
+  als Prüfwert der Median-Versatz des Rohblicks zum Fadenkreuz beim Treffen.
+  Erste Auswertung (Aufnahme 14:25, 145 Treffer, 9 Ersttreffer): Favorit
+  nur 13 % (5°). Ursache ist der Blick: Er lag beim Treffen stabil 425 px
+  (15,6°) über dem Fadenkreuz, der Gegner nur 3,4° daneben. Der Tracker saß
+  in dieser Sitzung also verschoben; die Aufnahme taugt nicht zum Abstimmen.
+  Erkenntnis: Treffer sind ein gutes Label für eine laufende
+  Versatzkorrektur des Blicks.
+  Aufnahmen 21:58 und 22:09 (13 min, 698 Treffer, 92 Ersttreffer, Tracker
+  frisch): Der Rohblick lag beim Treffen im Median 150–300 px über dem
+  Gegner und wanderte in 8 Minuten von −41 auf −307 px; der Kopf bewegte
+  sich dabei kaum (±1 cm seitlich, 60–67 cm Abstand, Korrelation zum
+  Versatz höchstens 0,26). Vermutete Ursache: Tracker (Pupillengröße bei
+  hell/dunkel, Kalibrierung), nicht die Sitzhaltung. Ergebnisse (Favorit
+  beim Treffer, alle Treffer / Ersttreffer 300 ms vorher):
+  nur nächster Gegner 5° 51 % / 33 %; 5° 150 ms 58 % / 24 %;
+  5° 50 ms 60 % / 32 %; mit Versatzkorrektur 5° 50 ms 73 % / 37 %,
+  3° 50 ms 70 % / 28 %. Blinzel-Toleranz ändert nichts. Bei Ersttreffern
+  liegt der Blick in 68 von 92 Fällen auch korrigiert nicht innerhalb 5°
+  um die Gegnermitte; das begrenzt die Ersttreffer, nicht die Parameter.
+- [x] Startwerte für Radius, Verweildauer und Hysterese aus den Daten ableiten.
+  Stand: Verweilfenster 50 ms (statt 150), Freigabe 300 ms, Radius 5°
+  bleibt; dazu die Versatzkorrektur aus Treffern (`HitOffset`, Median der
+  letzten 10 Treffer, ab 5 Treffern; lernt auch bei ausgeschalteter
+  Vorschau; Anzeige in der Statuszeile des DRG-Overlays und im
+  Verbindungsbereich von Heimdall). Im Spiel bestätigt: „sehr viel
+  responsiver, passt viel besser“. Aufnahme 22:29 mit diesem Stand
+  (164 Treffer, 29 Ersttreffer, Versatz 238 px = 10°): 5° 50 ms ohne
+  Korrektur 35 % / 21 %, mit Korrektur 69 % / 45 %.
 
 **Ergebnis:** belastbar gemessene Zielwahl; die Parameter sind aus Aufnahmen
 begründet, nicht geraten.

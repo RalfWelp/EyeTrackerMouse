@@ -11,7 +11,7 @@ namespace EyeTrackerMouse.Targeting;
 /// </summary>
 internal sealed class GazeDwell
 {
-    public static readonly TimeSpan DefaultWindow = TimeSpan.FromMilliseconds(150);
+    public static readonly TimeSpan DefaultWindow = TimeSpan.FromMilliseconds(50);
     public static readonly TimeSpan DefaultRelease = TimeSpan.FromMilliseconds(300);
     public const double DefaultShare = 0.6;
 

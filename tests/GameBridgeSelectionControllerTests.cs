@@ -95,6 +95,42 @@ internal static class GameBridgeSelectionControllerTests
         Console.WriteLine("PASS: game selection controller focus, passive recording and hotkey safeguards");
     }
 
+    /// <summary>The hit offset learns from DRG shots, damage and gaze even with the selection off.</summary>
+    public static void RunHitOffset()
+    {
+        void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+        var hotkeys = new GameSelectionHotkeys((_, _, _, _) => (true, 0), (_, _) => (true, 0));
+        long now = 0;
+        using var controller = new GameBridgeSelectionController(hotkeys, new FakeEnvironment(), () => null,
+            () => now, 1000, (_, _) => true);
+        var enemy = new DrgEnemy("e1", "ENE_Spider_Grunt_C", true, true, 800, [500, 400], [480, 380, 40, 40]);
+        var frame = new DrgFrame(1, new GameWindow(0, 0, 1000, 800, 1), new DrgCamera([0, 0, 0], [0, 0, 0], 90),
+            new DrgSession("solo", true), [enemy]);
+        GameBridgeState state = new(null, null, 0, 0, 0, 0, 0, 0, null, DrgFrame: frame);
+        long seq = 0;
+        for (int hit = 0; hit < 5; hit++)
+        {
+            for (int sample = 0; sample < 5; sample++)
+            {
+                now += 10;
+                controller.AddGaze(new PointF(560, 300), FixationConfidence.High);
+            }
+            controller.AddDrgEvent(new RecordedDrgEvent("drgEvent", now - 5,
+                new DrgEvent(++seq, "shot", Weapon: "WPN_Pistol_A_C", AmmoUsed: 1)));
+            controller.AddDrgEvent(new RecordedDrgEvent("drgEvent", now, new DrgEvent(++seq, "damage", "e1", 5, 10)));
+            Check(controller.GazeOffset == null, "the hit offset waited for enough hits");
+            controller.RefreshSelection(state, now, true, new IntPtr(2), new IntPtr(1));
+        }
+        Check(!controller.SelectionRequested && controller.GazeOffsetHits == 5 && controller.GazeOffset == (60, -100),
+            "the hit offset learned gaze minus aim point from DRG hits while the selection was off");
+        controller.AddDrgEvent(new RecordedDrgEvent("drgEvent", now + 500, new DrgEvent(++seq, "damage", "e1", 5, 5)));
+        controller.RefreshSelection(state, now, true, new IntPtr(2), new IntPtr(1));
+        Check(controller.GazeOffsetHits == 5, "damage without a recent own shot is not a hit");
+        controller.ResetGazeOffset();
+        Check(controller.GazeOffset == null && controller.GazeOffsetHits == 0, "a new listener starts without an offset");
+        Console.WriteLine("PASS: game selection controller learns the gaze offset from DRG hits");
+    }
+
     private sealed class FakeEnvironment : IGameTargetEnvironment
     {
         public IEnumerable<Rectangle> Screens => [new Rectangle(0, 0, 500, 500)];

@@ -14,6 +14,9 @@ internal sealed class GameBridgeSelectionController : IDisposable
     private readonly Func<long> timestamp;
     private readonly long frequency;
     private readonly ConcurrentQueue<string> clickErrors = new();
+    // DRG events arrive on the bridge's thread and are applied on the UI thread with the gaze.
+    private readonly ConcurrentQueue<RecordedDrgEvent> drgEvents = new();
+    private readonly HitOffset hitOffset;
     private readonly TimedMouseClick timedClick;
     private readonly GameTargetActions targetActions;
     private AppSettings settings = AppSettings.CreateDefault();
@@ -27,6 +30,7 @@ internal sealed class GameBridgeSelectionController : IDisposable
         this.timestamp = timestamp;
         this.frequency = frequency;
         selection = new GameGazeSelection(frequency);
+        hitOffset = new HitOffset(frequency);
         timedClick = new TimedMouseClick(sendMouseButton, message =>
         {
             Trace.TraceError(message);
@@ -46,6 +50,13 @@ internal sealed class GameBridgeSelectionController : IDisposable
     public string? Error { get; private set; }
     public string? Screen => selection.Screen;
     public SelectedCandidate? Current => selection.Current;
+    /// <summary>Running gaze offset from player hits (DRG), or null before enough hits.</summary>
+    public (double X, double Y)? GazeOffset => hitOffset.Offset;
+    public int GazeOffsetHits => hitOffset.Count;
+    /// <summary>The offset for status lines: the value, or how many hits are still missing.</summary>
+    public string GazeOffsetLabel => hitOffset.Offset is (double x, double y)
+        ? FormattableString.Invariant($"Gaze offset from hits: {x:0} / {y:0} px ({hitOffset.Count} hits)")
+        : $"Gaze offset: learning ({hitOffset.Count} of {HitOffset.DefaultMinHits} hits)";
 
     public bool SetSettings(AppSettings value, IntPtr handle)
     {
@@ -63,6 +74,9 @@ internal sealed class GameBridgeSelectionController : IDisposable
 
     public void AddGaze(PointF raw, FixationConfidence confidence)
     {
+        // The hit offset learns whether or not the selection runs, so it is ready when it is turned on.
+        if (confidence is FixationConfidence.Medium or FixationConfidence.High)
+            hitOffset.AddGaze(timestamp(), raw.X, raw.Y);
         if (!SelectionRequested || selectionWindow == IntPtr.Zero ||
             environment.ForegroundWindow != selectionWindow) return;
         selection.AddGaze(raw, confidence, timestamp());
@@ -131,9 +145,33 @@ internal sealed class GameBridgeSelectionController : IDisposable
         if (clickErrors.TryDequeue(out string? error)) StopClicksForError(error, handle);
     }
 
+    /// <summary>Called on the bridge's thread for each DRG event.</summary>
+    public void AddDrgEvent(RecordedDrgEvent drgEvent) => drgEvents.Enqueue(drgEvent);
+
+    /// <summary>Forgets the hit offset, for a new game listener.</summary>
+    public void ResetGazeOffset()
+    {
+        drgEvents.Clear();
+        hitOffset.Reset();
+    }
+
+    // Shots and damage since the last refresh; a hit uses the enemy's aim point of the latest frame.
+    private void ApplyDrgEvents(DrgFrame? frame)
+    {
+        while (drgEvents.TryDequeue(out RecordedDrgEvent? recorded))
+        {
+            if (recorded.Event.Type == "shot") hitOffset.Shot(recorded.LocalReceiptTicks);
+            else if (recorded.Event is { Type: "damage", TargetId: string target } &&
+                     frame?.Enemies.FirstOrDefault(enemy => enemy.Id == target) is DrgEnemy enemy)
+                hitOffset.Damage(recorded.LocalReceiptTicks, enemy.Aim[0], enemy.Aim[1]);
+        }
+        selection.GazeOffset = hitOffset.Offset;
+    }
+
     public bool RefreshSelection(GameBridgeState state, long now, bool foreground, IntPtr gameWindow, IntPtr handle)
     {
         currentHandle = handle;
+        ApplyDrgEvents(state.DrgFrame);
         GameSnapshot? snapshot = state.Snapshot;
         bool ready = SelectionRequested && foreground && gameWindow != IntPtr.Zero &&
             environment.ForegroundWindow == gameWindow && snapshot != null &&

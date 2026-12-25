@@ -417,6 +417,34 @@ internal static class GameProfileTests
             gameSelection.Update(angularSnapshot, t);
         }
         Check(gameSelection.Current == null, "game selection releases the target when the gaze stays away");
+        var offsetSelection = new GameGazeSelection(1000) { GazeOffset = (200, -100) };
+        for (long t = 0; t <= 200; t += 10)
+        {
+            offsetSelection.AddGaze(new PointF(1300, 400), FixationConfidence.High, t);
+            offsetSelection.Update(angularSnapshot, t);
+        }
+        Check(offsetSelection.Current is { Node.Id: "small" }, "game selection subtracts the gaze offset before ranking");
+
+        // Hit offset (1000 ticks per second): gaze minus aim point at own hits, median of the last hits.
+        var hits = new HitOffset(1000, hits: 3, minHits: 2);
+        void GazeAt(long from, long to, double x, double y) { for (long t = from; t <= to; t += 10) hits.AddGaze(t, x, y); }
+        GazeAt(0, 100, 110, 95);
+        Check(!hits.Damage(100, 100, 100), "damage without an own shot is not a hit");
+        hits.Shot(50);
+        Check(hits.Damage(100, 100, 100) && hits.Offset == null && hits.Count == 1, "one hit is not yet enough for an offset");
+        Check(!hits.Damage(351, 100, 100), "damage more than 300 ms after the shot is not a hit");
+        hits.Shot(300);
+        Check(!hits.Damage(400, 100, 100), "a hit without gaze in the last 40 ms does not count");
+        GazeAt(400, 450, 130, 85);
+        Check(hits.Damage(450, 100, 100) && hits.Offset == (20, -10), "the offset is the median of the hits");
+        GazeAt(460, 500, 150, 75);
+        hits.Shot(480);
+        Check(hits.Damage(500, 100, 100) && hits.Damage(500, 100, 100) && hits.Count == 3 && hits.Offset == (50, -25),
+            "only the last hits count, so the offset follows a wandering tracker");
+        hits.Reset();
+        Check(hits.Count == 0 && hits.Offset == null && !hits.Damage(500, 100, 100), "reset forgets hits, shots and gaze");
+        Expect<ArgumentOutOfRangeException>(() => new HitOffset(1000, hits: 2, minHits: 3),
+            "the minimum hits cannot exceed the hits kept");
 
         // The DRG debug snapshot carries the view: 90° over 1920 px, viewport centre (-960, 540).
         AngularTargets drgAngles = DrgProtocol.ToDebugSnapshot(parsed).Angular!;

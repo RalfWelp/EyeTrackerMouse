@@ -19,6 +19,8 @@ internal sealed class GameGazeSelection(long frequency)
     public string? Screen { get; private set; }
     public GameSnapshot? Snapshot { get; private set; }
     public SelectedCandidate? Current => selection.Current;
+    /// <summary>Subtracted from the raw gaze in 3D views (the running offset from player hits), or null.</summary>
+    public (double X, double Y)? GazeOffset { get; set; }
 
     public void AddGaze(PointF raw, FixationConfidence confidence, long now)
     {
@@ -79,6 +81,7 @@ internal sealed class GameGazeSelection(long frequency)
             // Mean of the raw gaze of the last 40 ms: binds the target the gaze is on or
             // follows, without waiting for a fixation.
             double x = recentGaze.Average(sample => sample.X), y = recentGaze.Average(sample => sample.Y);
+            if (GazeOffset is (double offsetX, double offsetY)) { x -= offsetX; y -= offsetY; }
             GameNode[] available = snapshot.Nodes.Where(node => node.Enabled).ToArray();
             string? nearest = CandidateRanking.Rank(available, x, y, angular).FirstOrDefault()?.Id;
             var ids = available.Select(node => node.Id).ToHashSet(StringComparer.Ordinal);

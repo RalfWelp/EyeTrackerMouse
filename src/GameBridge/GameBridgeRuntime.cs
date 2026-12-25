@@ -122,7 +122,7 @@ internal sealed class GameBridgeRuntime : IDisposable
             {
                 overlay.UpdateSnapshot(current.Snapshot!, bridgeStatus.RecentClick, null,
                     current.DrgFrame is DrgFrame drgFrame ? DrgProtocol.ToOverlayProbes(drgFrame, current.DrgVisibility) : null,
-                    current.LastSnapshotTicks);
+                    current.LastSnapshotTicks, current.DrgFrame != null ? selection.GazeOffsetLabel : null);
                 drawnSnapshotTicks = current.LastSnapshotTicks;
                 nextDebugOverlayUpdate = now + Stopwatch.Frequency / 10;
             }

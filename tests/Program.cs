@@ -26,6 +26,7 @@ try
     GameSelectionHotkeyTests.Run();
     GameBridgeControllerTests.Run();
     GameBridgeSelectionControllerTests.Run();
+    GameBridgeSelectionControllerTests.RunHitOffset();
     GameTargetActionTests.Run();
     await GameProfileTests.Run(directory);
     AppSettings original = AppSettings.CreateDefault() with
@@ -788,6 +789,39 @@ try
     File.WriteAllLines(foreignSession, foreignLines);
     Check(ReplayEngine.Evaluate(foreignSession).Count == replayRows.Count,
         "replay evaluates sessions recorded with the Slay the Spire 2 profile");
+    Expect<UnsupportedGameProfileException>(() => DrgSelectionReplay.Evaluate(foreignSession),
+        "DRG selection replay skips Slay the Spire 2 sessions");
+    // DRG selection replay: the gaze rests on enemy b, the player shoots and hits b; damage to a
+    // without an own shot before it is not a player hit.
+    var drgMetadata = recordingMetadata with { SessionId = "drg-select-test", GameProfile = DrgProfile.ProfileId };
+    long drgFrequency = drgMetadata.StopwatchFrequency;
+    GazeRecorder drgRecorder = await GazeRecorder.StartAsync(recordingDirectory, drgMetadata);
+    long drgBase = 1_000 * drgFrequency;
+    long DrgTicks(int ms) => drgBase + ms * drgFrequency / 1000;
+    DrgEnemy enemyA = new("a", "ENE_Spider_Grunt_C", true, true, 800, [960, 540], [940, 520, 40, 40]);
+    DrgEnemy enemyB = enemyA with { Id = "b", Aim = [1500, 540], Rect = [1480, 520, 40, 40] };
+    for (int ms = 0; ms <= 1000; ms += 16)
+        drgRecorder.RecordDrgFrame(new RecordedDrgFrame("drgFrame", DrgTicks(ms), new DrgFrame(ms, new GameWindow(0, 0, 1920, 1080, 1),
+            new DrgCamera([0, 0, 0], [0, 0, 0], 90), new DrgSession("solo", true), [enemyA, enemyB], [1920, 1080])));
+    for (int ms = 0; ms <= 1000; ms += 10)
+        drgRecorder.RecordSample(new GazeSample("sample", ms + 1, DrgTicks(ms), ms / 1000.0, ms / 1000.0, 1500, 540, 1500, 540,
+            "High", new GazeHeadPoseSample("High", 1, 0, 0, 0, null)));
+    drgRecorder.RecordDrgEvent(new RecordedDrgEvent("drgEvent", DrgTicks(300), new DrgEvent(1, "damage", "a", 5, 10)));
+    drgRecorder.RecordDrgEvent(new RecordedDrgEvent("drgEvent", DrgTicks(800),
+        new DrgEvent(2, "shot", Weapon: "WPN_Pistol_A_C", AmmoUsed: 1)));
+    drgRecorder.RecordDrgEvent(new RecordedDrgEvent("drgEvent", DrgTicks(850), new DrgEvent(3, "damage", "b", 5, 10)));
+    await drgRecorder.StopAsync();
+    DrgSelectionResult drgResult = DrgSelectionReplay.Evaluate(drgRecorder.CurrentPath!);
+    DrgSelectionRow[] liveRows = drgResult.Rows.Where(row => row.Config == "r5_w150_s0.6_rel300" && !row.OnsetsOnly).ToArray();
+    Check(liveRows.Length == DrgSelectionReplay.Horizons.Length &&
+          liveRows.All(row => row.Hits == 1 && row.Favourite == 1) &&
+          drgResult.Rows.Where(row => row.OnsetsOnly).All(row => row.Hits == 1),
+        "DRG selection replay counts only hits after an own shot and finds the gazed enemy as favourite");
+    Check(drgResult.Rows.Where(row => row.Config == "r5_w150_s0.6_rel300" && row.HorizonMs == 0).All(row => row.Other == 0 && row.None == 0),
+        "DRG selection replay sorts hits into favourite, other and none");
+    Check(drgResult.Check is { Hits: 1, Onsets: 1 } && Math.Abs(drgResult.Check.OffsetXPx - 540) < 0.5 &&
+          Math.Abs(drgResult.Check.OffsetYPx) < 0.5 && Math.Abs(drgResult.Check.OffsetDeg - Math.Atan(540 / 960.0) * 180 / Math.PI) < 0.01,
+        "DRG selection replay reports the gaze offset from the crosshair at player hits");
     var profiledRecording = await GazeRecorder.StartAsync(recordingDirectory, recordingMetadata with { GameProfile = "sts2" });
     await profiledRecording.StopAsync();
     using (JsonDocument profiledHeader = JsonDocument.Parse(File.ReadLines(profiledRecording.CurrentPath!).First()))

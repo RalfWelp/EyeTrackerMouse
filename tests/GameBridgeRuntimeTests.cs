@@ -86,7 +86,8 @@ internal static class GameBridgeRuntimeTests
         controller.SetSettings(AppSettings.CreateDefault() with { GameProfile = "drg" }, IntPtr.Zero);
         using var hotkeys = new GameSelectionHotkeyWindow(controller.Selection);
         bool foreground = true;
-        using var runtime = new GameBridgeRuntime(controller, hotkeys, new FakeOverlayFactory(),
+        var overlays = new FakeOverlayFactory();
+        using var runtime = new GameBridgeRuntime(controller, hotkeys, overlays,
             () => (foreground, new IntPtr(2)));
         void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
         bool PumpUntil(Func<bool> condition)
@@ -116,6 +117,15 @@ internal static class GameBridgeRuntimeTests
         foreground = true;
         Check(PumpUntil(() => registered.Contains(GameSelectionHotkeys.ModeToggle)),
             "Aim mode key was not registered again after focus returned");
+        using (var sender = new UdpClient())
+        {
+            byte[] frame = Encoding.UTF8.GetBytes("""{"k":"drg_frame","v":1,"seq":1,"win":{"x":0,"y":0,"w":1920,"h":1080,"scale":1.0},"cam":{"pos":[0,0,0],"rot":[0,0,0],"fov":90},"session":{"mode":"solo","in_mission":true},"enemies":[]}""");
+            sender.Send(frame, frame.Length, new IPEndPoint(IPAddress.Loopback, controller.ActiveBridge!.Port));
+            Check(PumpUntil(() => controller.ActiveBridge!.State.DrgFrame != null), "DRG frame did not arrive");
+            controller.ToggleOverlay();
+            Check(PumpUntil(() => overlays.Debug.LastStatus == "Gaze offset: learning (0 of 5 hits)"),
+                "DRG overlay did not show the gaze offset state");
+        }
         controller.Stop();
         Check(PumpUntil(() => !registered.Contains(GameSelectionHotkeys.ModeToggle)),
             "Aim mode key stayed registered after the listener stopped");
@@ -166,7 +176,7 @@ internal static class GameBridgeRuntimeTests
         }
         Check(bridge.State.Snapshot != null, "Runtime safety test did not receive its snapshot");
         controller.ToggleOverlay();
-        Check(overlays.Debug.Visible && overlays.Debug.LastSnapshot?.Screen == "test",
+        Check(overlays.Debug.Visible && overlays.Debug.LastSnapshot?.Screen == "test" && overlays.Debug.LastStatus == null,
             "Runtime did not display the snapshot through the overlay interface");
         controller.ToggleSelection();
         controller.ToggleClicks();
@@ -222,10 +232,12 @@ internal static class GameBridgeRuntimeTests
         public void Hide() => Visible = false;
         public IReadOnlyList<OverlayProbe>? LastProbes { get; private set; }
         public int Updates { get; private set; }
+        public string? LastStatus { get; private set; }
         public void UpdateSnapshot(GameSnapshot snapshot, GameClick? click, SelectedCandidate? selection = null,
-            IReadOnlyList<OverlayProbe>? probes = null, long dataTicks = 0)
+            IReadOnlyList<OverlayProbe>? probes = null, long dataTicks = 0, string? status = null)
         {
             Updates++;
+            LastStatus = status;
             LastSnapshot = snapshot;
             LastProbes = probes;
         }

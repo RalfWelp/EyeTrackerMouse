@@ -15,6 +15,7 @@ internal sealed class GameBridgeOverlay : Form, IGameBridgeOverlay
     private GameClick? click;
     private SelectedCandidate? selection;
     private IReadOnlyList<OverlayProbe> probes = [];
+    private string? status;
     private long dataTicks;
     private readonly OverlayTiming timing = new(System.Diagnostics.Stopwatch.Frequency);
     private const float ProbeRadius = 4;
@@ -47,9 +48,10 @@ internal sealed class GameBridgeOverlay : Form, IGameBridgeOverlay
     }
 
     public void UpdateSnapshot(GameSnapshot next, GameClick? lastClick, SelectedCandidate? selected = null,
-        IReadOnlyList<OverlayProbe>? nextProbes = null, long nextDataTicks = 0)
+        IReadOnlyList<OverlayProbe>? nextProbes = null, long nextDataTicks = 0, string? nextStatus = null)
     {
         probes = nextProbes ?? [];
+        status = nextStatus;
         dataTicks = nextDataTicks;
         Rectangle bounds = SystemInformation.VirtualScreen;
         if (Bounds != bounds) Bounds = bounds;
@@ -111,14 +113,15 @@ internal sealed class GameBridgeOverlay : Form, IGameBridgeOverlay
         if (dataTicks > 0) DrawTiming(e.Graphics, paintStart);
     }
 
-    // Timing line (top left): last second's paint rate, data age at paint and paint time.
-    // The paint time covers everything drawn before this line.
+    // Timing line (top left): last second's paint rate, data age at paint and paint time,
+    // then the profile's status (DRG: the gaze offset). The paint time covers everything drawn before this line.
     private void DrawTiming(Graphics graphics, long paintStart)
     {
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
         timing.Add(now, dataTicks, now - paintStart);
         if (timing.Last is not OverlayTimingSummary summary) return;
-        TextRenderer.DrawText(graphics, summary.Label(), Font, new Point(8, 8), Color.White, Color.Black,
+        string label = status is null ? summary.Label() : $"{summary.Label()} | {status}";
+        TextRenderer.DrawText(graphics, label, Font, new Point(8, 8), Color.White, Color.Black,
             TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
     }
 
