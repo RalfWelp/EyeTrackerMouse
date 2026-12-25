@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using EyeTrackerMouse.Targeting;
 
 namespace EyeTrackerMouse;
 
@@ -144,16 +145,17 @@ internal static class DrgProtocol
     /// (free or blocked) and a label with the visible share, the nearest blocker and the
     /// engine's own line-of-sight result.
     /// </summary>
-    public static OverlayProbe[] ToOverlayProbes(DrgFrame frame) =>
+    public static OverlayProbe[] ToOverlayProbes(DrgFrame frame,
+        IReadOnlyDictionary<string, HeldVisibility>? held = null) =>
         frame.Enemies.Where(enemy => enemy.Rays is { Length: > 0 })
             .OrderBy(enemy => enemy.Distance)
             .Take(OverlayRayEnemies)
             .Select(enemy => new OverlayProbe(enemy.Rect,
                 enemy.Rays!.Select(ray => new OverlayProbePoint(ray[0], ray[1], ray[2] == 1)).ToArray(),
-                ProbeLabel(enemy)))
+                ProbeLabel(enemy, held != null && held.TryGetValue(enemy.Id, out HeldVisibility visibility) ? visibility : null)))
             .ToArray();
 
-    internal static string ProbeLabel(DrgEnemy enemy)
+    internal static string ProbeLabel(DrgEnemy enemy, HeldVisibility? held = null)
     {
         var label = new System.Text.StringBuilder();
         label.Append(System.Globalization.CultureInfo.InvariantCulture, $"vis {enemy.Visibility ?? 0:0.0}");
@@ -162,15 +164,23 @@ internal static class DrgProtocol
                 $" | blocked: {blocker} {enemy.BlockerMeters ?? 0:0.0} m");
         if (enemy.EngineLineOfSight is bool engine)
             label.Append(engine ? " | UE: yes" : " | UE: no");
+        if (held is { Held: true } hold)
+            label.Append(System.Globalization.CultureInfo.InvariantCulture, $" | held {hold.SinceSeenMs:0} ms");
         return label.ToString();
     }
 
     /// <summary>
     /// The frame as a UI snapshot, so the generic debug overlay and element list can show
-    /// the enemies: enabled means line of sight.
+    /// the enemies: enabled means line of sight, after the hold when one is given.
     /// </summary>
-    public static GameSnapshot ToDebugSnapshot(DrgFrame frame) =>
+    public static GameSnapshot ToDebugSnapshot(DrgFrame frame,
+        IReadOnlyDictionary<string, HeldVisibility>? held = null) =>
         new($"drg:{frame.Session.Map ?? "unknown"}", frame.Window,
             frame.Enemies.Select(enemy => new GameNode(enemy.Id, enemy.Class, enemy.Rect, 0,
-                enemy.LineOfSight, false, null)).ToArray());
+                held != null && held.TryGetValue(enemy.Id, out HeldVisibility visibility) ? visibility.Visible : enemy.LineOfSight,
+                false, null)).ToArray());
+
+    /// <summary>Each enemy's direct line of sight, as input for <see cref="VisibilityHold"/>.</summary>
+    public static IEnumerable<(string Id, bool Visible)> LineOfSight(DrgFrame frame) =>
+        frame.Enemies.Select(enemy => (enemy.Id, enemy.LineOfSight));
 }

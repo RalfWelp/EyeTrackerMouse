@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using EyeTrackerMouse;
+using EyeTrackerMouse.Targeting;
 
 internal static class GameProfileTests
 {
@@ -264,7 +265,45 @@ internal static class GameProfileTests
                 Check(frameLine.RootElement.GetProperty("localReceiptTicks").GetInt64() > 0 &&
                       frameLine.RootElement.GetProperty("frame").GetProperty("enemies").GetArrayLength() == 2,
                     "recorded frames keep the enemies and the local receipt time");
+
+            // e_1a loses its sight line in the next frame: the bridge holds it visible.
+            await Send(Frame.Replace("\"seq\":7", "\"seq\":11"));
+            await Send(Frame.Replace("\"seq\":7", "\"seq\":12").Replace("\"los\":true", "\"los\":false"));
+            await WaitFor(() => bridge.State.DrgFrame?.Seq == 12);
+            GameBridgeState heldState = bridge.State;
+            Check(heldState.Snapshot!.Nodes[0] is { Id: "e_1a", Enabled: true } && !heldState.DrgFrame!.Enemies[0].LineOfSight &&
+                  heldState.DrgVisibility!["e_1a"].Held && !heldState.Snapshot.Nodes[1].Enabled &&
+                  !heldState.DrgVisibility["e_2b"].Visible,
+                "the bridge holds a target visible right after its sight line breaks, but not one never seen");
         }
+
+        // Visibility hold on a synthetic timeline (1000 ticks per second).
+        var hold = new VisibilityHold(TimeSpan.FromMilliseconds(200), 1000);
+        HeldVisibility At(long ms, string id, bool visible) => hold.Update([(id, visible)], ms)[id];
+        Check(At(0, "a", true) is { Visible: true, Held: false } &&
+              At(50, "a", false) is { Visible: true, Held: true, SinceSeenMs: 50 } &&
+              At(200, "a", false) is { Visible: true, Held: true, SinceSeenMs: 200 } &&
+              At(201, "a", false) is { Visible: false, Held: false },
+            "a target stays visible for the hold time after its sight line breaks, then counts as hidden");
+        Check(At(300, "b", false) is { Visible: false } && At(310, "b", true) is { Visible: true, Held: false },
+            "a target never seen is hidden, and becomes visible at once");
+        Check(At(400, "b", false).Held && At(450, "b", true) is { Held: false } && At(640, "b", false) is { Visible: true, SinceSeenMs: 190 },
+            "every sighting restarts the hold, so flickering sight lines stay visible");
+        hold.Update([("c", true)], 1000);
+        Check(hold.Update([], 1100).Count == 0 && hold.Update([("c", false)], 1150)["c"].Held,
+            "a target missing from a frame keeps its last sighting until the hold runs out");
+        hold.Update([], 2000);
+        Check(hold.Tracked == 0, "targets whose hold ran out are forgotten");
+        Expect<ArgumentOutOfRangeException>(() => new VisibilityHold(TimeSpan.FromMilliseconds(-1), 1000),
+            "the hold time cannot be negative");
+        string heldLabel = DrgProtocol.ProbeLabel(rayed.Enemies[0], new HeldVisibility(true, true, 120.4));
+        Check(heldLabel.EndsWith(" | held 120 ms", StringComparison.Ordinal) &&
+              !DrgProtocol.ProbeLabel(rayed.Enemies[0], new HeldVisibility(true, false, 0)).Contains("held"),
+            "the overlay label shows how long a held target has been out of sight");
+        GameSnapshot heldDebug = DrgProtocol.ToDebugSnapshot(parsed,
+            new Dictionary<string, HeldVisibility> { ["e_2b"] = new(true, true, 80) });
+        Check(heldDebug.Nodes[1].Enabled && heldDebug.Nodes[0].Enabled,
+            "the debug snapshot uses the held visibility, and the raw line of sight for enemies without one");
     }
 
     private sealed class NoListenerProfile : IGameProfile

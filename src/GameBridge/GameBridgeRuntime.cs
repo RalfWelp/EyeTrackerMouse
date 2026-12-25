@@ -104,7 +104,7 @@ internal sealed class GameBridgeRuntime : IDisposable
             if (now >= nextDebugOverlayUpdate || !overlay.Visible)
             {
                 overlay.UpdateSnapshot(current.Snapshot!, bridgeStatus.RecentClick, null,
-                    current.DrgFrame is DrgFrame drgFrame ? DrgProtocol.ToOverlayProbes(drgFrame) : null);
+                    current.DrgFrame is DrgFrame drgFrame ? DrgProtocol.ToOverlayProbes(drgFrame, current.DrgVisibility) : null);
                 nextDebugOverlayUpdate = now + Stopwatch.Frequency / 10;
             }
             if (!overlay.Visible) overlay.Show();

@@ -453,7 +453,7 @@ aufzeichnen; das Spiel wird nicht beeinflusst.
 
 #### D2. Blickbasierte Zielwahl (nur Anzeige)
 
-- [ ] Sichtlinie verlässlich machen (zuerst): `LineOfSightTo` meldete im
+- [x] Sichtlinie verlässlich machen (zuerst): `LineOfSightTo` meldete im
   Test 2026-12-23 fast nie Sichtlinie (Swarmer aus 3,8 m nur 2 %) und
   gilt schon bei teilweiser Verdeckung als unterbrochen. Prüfen, was die
   Funktion tatsächlich testet; dann mehrere Prüfstrahlen (Mitte, Kopf,
@@ -476,10 +476,25 @@ aufzeichnen; das Spiel wird nicht beeinflusst.
   Pflanzen, Geröll und Mineralbrocken, nie eigene Waffe oder Arme. Anteil
   mit Sichtlinie Strahlen gegenüber Engine: Swarmer 30 % / 13 %, Grunt
   22 % / 20 %, Hoarder 65 % / 50 %, Spitter 19 % / 5 %. Die 2 % aus D1 waren
-  also echte Verdeckung durch Gelände, keine Fehlmessung. Offen: Haltezeit
-  in Heimdall; die Punkte am Rand zu großer Rahmen landen neben dem Körper
+  also echte Verdeckung durch Gelände, keine Fehlmessung. Offen: Die
+  Punkte am Rand zu großer Rahmen landen neben dem Körper
   (engere Rahmen, nächste Aufgabe). Nachladen erzeugt kein `shot`-Event
   (Pistole: Magazin 0, danach 15, kein Event dazwischen).
+  Haltezeit: `src/Targeting/VisibilityHold.cs` (sichtbar sofort, verdeckt
+  erst nach 200 ms ohne Sicht; jede Sichtung startet die Zeit neu; Gegner,
+  die kurz aus dem Frame fallen, behalten ihre letzte Sichtung). Die Bridge
+  wendet sie auf jeden Frame an (`GameBridgeState.DrgVisibility`); Debug-
+  Snapshot und Overlay nutzen den gehaltenen Wert, die Textzeile zeigt
+  `held … ms`. Aufnahmen behalten die Rohdaten, damit die Haltezeit im
+  Replay abgestimmt werden kann.
+  Aufnahme 2026-12-25 (320 s, 11 Gegner, Kiten an Kanten): Lücken zwischen
+  zwei Sichtungen desselben Gegners verteilen sich zweigeteilt, 11 kurze
+  (34–150 ms, Flackern durch Bewegung) und 23 lange (ab 250 ms, davon 22 ab
+  500 ms, echte Deckung); zwischen 150 und 250 ms keine. 200 ms überbrückt
+  alle kurzen und keine langen, der Startwert bleibt. Strahlen 60 %
+  Sichtlinie gegenüber 46 % Engine (15 % nur Strahlen, 1 % nur Engine);
+  Strahlen im Mittel 66 µs je Frame (p95 163 µs, max. 1504 µs). Kleine
+  Stichprobe; in den Aufnahmen für die Zielwahl erneut prüfen.
 - [ ] Engere Rahmen für nahe Gegner (D1: etwa 1,5- bis 2-fach zu groß):
   größere Seite statt Diagonale der Weltbox oder Mesh-Bounds.
 - [ ] Verzögerung des Overlays beim Drehen messen (Hinweis: Heimdall

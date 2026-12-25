@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using EyeTrackerMouse.Targeting;
 
 namespace EyeTrackerMouse;
 
@@ -29,7 +30,8 @@ internal sealed record GameBridgeState(
     DrgFrame? DrgFrame = null,
     DrgEvent? LastDrgEvent = null,
     long DrgEvents = 0,
-    DrgHeartbeat? Heartbeat = null);
+    DrgHeartbeat? Heartbeat = null,
+    IReadOnlyDictionary<string, HeldVisibility>? DrgVisibility = null);
 
 internal sealed class GameBridge : IDisposable, IGameRecordingSource
 {
@@ -40,6 +42,8 @@ internal sealed class GameBridge : IDisposable, IGameRecordingSource
     private readonly Task receiveTask;
     private readonly object gate = new();
     private GameBridgeState state = new(null, null, 0, 0, 0, 0, 0, 0, null);
+    // Used only by the receive loop.
+    private readonly VisibilityHold drgVisibility = new(VisibilityHold.DefaultHold, Stopwatch.Frequency);
 
     /// <summary>Slay the Spire 2 receiver, as before profiles existed.</summary>
     public GameBridge(int port = DefaultPort) : this(GameProfileRegistry.Sts2, port) { }
@@ -98,11 +102,15 @@ internal sealed class GameBridge : IDisposable, IGameRecordingSource
                             ClickReceived?.Invoke(new RecordedGameClick("gameClick", now, click));
                             break;
                         case DrgFrame frame:
+                            // Short sight-line gaps are bridged; recordings keep the raw frame.
+                            IReadOnlyDictionary<string, HeldVisibility> visibility =
+                                drgVisibility.Update(DrgProtocol.LineOfSight(frame), now);
                             // The debug snapshot drives the generic overlay, status and element list.
-                            GameSnapshot debug = DrgProtocol.ToDebugSnapshot(frame);
+                            GameSnapshot debug = DrgProtocol.ToDebugSnapshot(frame, visibility);
                             lock (gate) state = state with
                             {
-                                Snapshot = debug, DrgFrame = frame, LastSnapshotTicks = now, LastMessageTicks = now,
+                                Snapshot = debug, DrgFrame = frame, DrgVisibility = visibility,
+                                LastSnapshotTicks = now, LastMessageTicks = now,
                                 Snapshots = state.Snapshots + 1, Error = null
                             };
                             DrgFrameReceived?.Invoke(new RecordedDrgFrame("drgFrame", now, frame));

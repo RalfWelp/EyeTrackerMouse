@@ -49,6 +49,7 @@
     <Compile Include="..\src\GameBridge\GameBridgeDisplayState.cs" Link="GameBridgeDisplayState.cs" />
     <Compile Include="..\src\GameBridge\GameBridgeOverlays.cs" Link="GameBridgeOverlays.cs" />
     <Compile Include="..\src\GameBridge\OverlayProbe.cs" Link="OverlayProbe.cs" />
+    <Compile Include="..\src\Targeting\VisibilityHold.cs" Link="VisibilityHold.cs" />
     <Compile Include="..\src\GameBridge\GameSelectionHotkeys.cs" Link="GameSelectionHotkeys.cs" />
     <Compile Include="..\src\GameBridge\GameSelectionHotkeyWindow.cs" Link="GameSelectionHotkeyWindow.cs" />
     <Compile Include="..\src\GameBridge\GameTargetActions.cs" Link="GameTargetActions.cs" />

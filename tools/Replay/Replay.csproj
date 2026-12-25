@@ -16,6 +16,7 @@
     <Compile Include="..\..\src\GameBridge\Profiles\Drg\DrgProfile.cs" Link="DrgProfile.cs" />
     <Compile Include="..\..\src\GameBridge\Profiles\Drg\DrgMessages.cs" Link="DrgMessages.cs" />
     <Compile Include="..\..\src\GameBridge\OverlayProbe.cs" Link="OverlayProbe.cs" />
+    <Compile Include="..\..\src\Targeting\VisibilityHold.cs" Link="VisibilityHold.cs" />
     <Compile Include="..\..\src\Recording\GazeRecorder.cs" Link="GazeRecorder.cs" />
     <Compile Include="..\..\src\Recording\GazeSample.cs" Link="GazeSample.cs" />
     <Compile Include="..\..\src\Targeting\FixationDetector.cs" Link="FixationDetector.cs" />
