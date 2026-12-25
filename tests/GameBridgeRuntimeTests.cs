@@ -72,6 +72,54 @@ internal static class GameBridgeRuntimeTests
             "Disposing the runtime did not stop selection while preserving the listener owner");
         Console.WriteLine("PASS: game runtime updates diagnostics and stops selection on disposal");
         TestSelectionSafety();
+        TestAimModeKey();
+    }
+
+    private static void TestAimModeKey()
+    {
+        var registered = new HashSet<int>();
+        var shortcuts = new GameSelectionHotkeys(
+            (_, id, _, _) => (registered.Add(id), 0),
+            (_, id) => (registered.Remove(id), 0));
+        using var controller = new GameBridgeController(profile => new GameBridge(profile, 0), shortcuts,
+            new FakeEnvironment(), Stopwatch.GetTimestamp, Stopwatch.Frequency, (_, _) => true);
+        controller.SetSettings(AppSettings.CreateDefault() with { GameProfile = "drg" }, IntPtr.Zero);
+        using var hotkeys = new GameSelectionHotkeyWindow(controller.Selection);
+        bool foreground = true;
+        using var runtime = new GameBridgeRuntime(controller, hotkeys, new FakeOverlayFactory(),
+            () => (foreground, new IntPtr(2)));
+        void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+        bool PumpUntil(Func<bool> condition)
+        {
+            long deadline = Environment.TickCount64 + 3000;
+            while (Environment.TickCount64 < deadline)
+            {
+                Application.DoEvents();
+                if (condition()) return true;
+                Thread.Sleep(10);
+            }
+            return false;
+        }
+
+        Check(!registered.Contains(GameSelectionHotkeys.ModeToggle), "Aim mode key was registered without a listener");
+        controller.Start();
+        Check(PumpUntil(() => registered.Contains(GameSelectionHotkeys.ModeToggle)),
+            "Aim mode key was not registered for a focused aim-lock game");
+        SendMessage(hotkeys.Handle, WindowsInput.HotkeyMessage, (IntPtr)GameSelectionHotkeys.ModeToggle, IntPtr.Zero);
+        Check(controller.Selection.SelectionRequested && !controller.Selection.ClicksRequested,
+            "Aim mode key did not start the selection preview");
+        SendMessage(hotkeys.Handle, WindowsInput.HotkeyMessage, (IntPtr)GameSelectionHotkeys.ModeToggle, IntPtr.Zero);
+        Check(!controller.Selection.SelectionRequested, "Aim mode key did not stop the selection preview");
+        foreground = false;
+        Check(PumpUntil(() => !registered.Contains(GameSelectionHotkeys.ModeToggle)),
+            "Aim mode key stayed registered after focus loss");
+        foreground = true;
+        Check(PumpUntil(() => registered.Contains(GameSelectionHotkeys.ModeToggle)),
+            "Aim mode key was not registered again after focus returned");
+        controller.Stop();
+        Check(PumpUntil(() => !registered.Contains(GameSelectionHotkeys.ModeToggle)),
+            "Aim mode key stayed registered after the listener stopped");
+        Console.WriteLine("PASS: aim mode key toggles the DRG selection preview only while the game is focused");
     }
 
     private static void TestSelectionSafety()
@@ -107,6 +155,7 @@ internal static class GameBridgeRuntimeTests
 
         controller.Start();
         GameBridge bridge = controller.ActiveBridge ?? throw new Exception("Runtime listener did not start");
+        Check(!registered.Contains(GameSelectionHotkeys.ModeToggle), "Aim mode key was registered for a click profile");
         byte[] data = Encoding.UTF8.GetBytes("""{"k":"ui","screen":"test","win":{"x":0,"y":0,"w":500,"h":500,"scale":1},"nodes":[]}""");
         sender.Send(data, data.Length, new IPEndPoint(IPAddress.Loopback, bridge.Port));
         long deadline = Environment.TickCount64 + 3000;

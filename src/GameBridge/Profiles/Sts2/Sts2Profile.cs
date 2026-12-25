@@ -23,7 +23,9 @@ internal sealed record GameSnapshot(
     [property: JsonPropertyName("screen"), JsonRequired] string Screen,
     [property: JsonPropertyName("win"), JsonRequired] GameWindow Window,
     [property: JsonPropertyName("nodes"), JsonRequired] GameNode[] Nodes,
-    [property: JsonPropertyName("aim")] GameAim? Aim = null);
+    [property: JsonPropertyName("aim")] GameAim? Aim = null,
+    // Set by 3D game profiles (DRG): candidates are ranked by view angle, not pixels.
+    [property: JsonIgnore] EyeTrackerMouse.Targeting.AngularTargets? Angular = null);
 
 internal sealed record GameAim(
     [property: JsonPropertyName("id"), JsonRequired] string Id,

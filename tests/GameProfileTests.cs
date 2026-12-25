@@ -66,8 +66,9 @@ internal static class GameProfileTests
             Check(controller.Profile.Id == "sts2" && controller.CurrentProfile.Id == "sts2",
                 "controller starts with the Slay the Spire 2 profile");
             controller.SetSettings(AppSettings.CreateDefault() with { GameProfile = "drg" }, IntPtr.Zero);
-            Check(controller.Profile.Id == "drg" && controller.CurrentProfile.Id == "drg" && !controller.SupportsSelection,
-                "controller follows the profile in the settings; aim lock has no click selection");
+            Check(controller.Profile.Id == "drg" && controller.CurrentProfile.Id == "drg" &&
+                  controller.SupportsSelection && !controller.SupportsClicks,
+                "controller follows the profile in the settings; aim lock previews the selection without target clicks");
             controller.SetSettings(AppSettings.CreateDefault() with { GameProfile = NoListenerProfile.Instance.Id }, IntPtr.Zero);
             try
             {
@@ -90,8 +91,12 @@ internal static class GameProfileTests
             Check(controller.CurrentProfile.Id == "drg", "after stopping, the selected profile is current");
             controller.Start();
             Check(controller.ActiveBridge?.Profile.Id == "drg", "the Deep Rock Galactic listener starts");
-            Expect<InvalidOperationException>(controller.ToggleSelection, "aim lock profiles reject gaze click selection");
-            Check(controller.GetStatus(true)?.SelectionReady == false, "aim lock profiles never report selection ready");
+            controller.ToggleSelection();
+            Expect<InvalidOperationException>(controller.ToggleClicks, "aim lock profiles reject target clicks");
+            Check(controller.Selection.SelectionRequested && !controller.Selection.ClicksRequested,
+                "aim lock profiles start the selection preview without target clicks");
+            controller.ToggleSelection();
+            Check(controller.GetStatus(true)?.SelectionReady == false, "turning the selection preview off clears selection ready");
             controller.Stop();
         }
 
@@ -316,6 +321,112 @@ internal static class GameProfileTests
             "the overlay timing summarises paints, data age and paint time per second");
         timing.Add(3000, 2990, 1);
         Check(timing.Last is { Paints: 1, AgeMeanMs: 10 }, "each summary covers only its own window");
+
+        // View angles (3.6): 2000 px wide viewport at x 100, 90° horizontal field of view.
+        ViewProjection view = ViewProjection.Create(100, 0, 2000, 1000, 90)!;
+        bool Near(double actual, double expected) => Math.Abs(actual - expected) < 1e-9;
+        Check(Near(view.AngleDeg(1100, 500, 1100, 500), 0) &&
+              Near(view.AngleDeg(1100, 500, 2100, 500), 45) &&
+              Near(view.AngleDeg(1100, 500, 1100, 1500), 45) &&
+              Near(view.AngleDeg(1100, 500, 1600, 500), Math.Atan(0.5) * 180 / Math.PI),
+            "a screen point maps to its view angle through the horizontal field of view, on both axes");
+        Check(Near(view.AngleDeg(100, 500, 2100, 500), 90) &&
+              view.AngleDeg(1100, 500, 1200, 500) > view.AngleDeg(2000, 500, 2100, 500),
+            "angles between off-centre points are measured in 3D, so a pixel spans less angle at the edge");
+        Check(Near(view.AngleDeg(1100, 500, 1100.001, 500), Math.Atan(0.001 / 1000) * 180 / Math.PI),
+            "small angles stay precise");
+        Check(ViewProjection.Create(0, 0, 0, 1000, 90) == null && ViewProjection.Create(0, 0, 1000, 1000, 180) == null &&
+              ViewProjection.Create(double.NaN, 0, 1000, 1000, 90) == null && ViewProjection.Create(0, 0, 1000, -1, 90) == null,
+            "an unusable viewport or field of view gives no projection");
+
+        // Angle ranking: a box beside the gaze loses to a nearer aim point, targets beyond the
+        // radius are no candidates at all, and a near target counts while the gaze is on its body.
+        var wide = new GameNode("wide", "c", [1300, 300, 400, 400], 0, true, false, null);
+        var small = new GameNode("small", "c", [1150, 480, 20, 20], 0, true, false, null);
+        var far = new GameNode("far", "c", [1900, 480, 20, 20], 0, true, false, null);
+        var aimless = new GameNode("aimless", "c", [1100, 500, 20, 20], 0, true, false, null);
+        var near = new GameNode("near", "c", [800, 300, 1200, 400], 0, true, false, null);
+        var angular = new AngularTargets(view, new Dictionary<string, double[]>
+        {
+            ["wide"] = [1500, 500], ["small"] = [1160, 490], ["far"] = [1910, 490], ["aimless"] = [double.NaN, 0],
+            ["near"] = [1400, 500]
+        }, 5);
+        Check(CandidateRanking.Rank([wide, small, far, aimless], 1100, 500)[0].Id == "aimless" &&
+              CandidateRanking.Rank([wide, small, far, aimless], 1100, 500, angular).Select(node => node.Id)
+                  .SequenceEqual(["small"]),
+            "3D ranking uses the angular distance within the radius instead of the pixel distance to the box");
+        // near: centre 16.7° away, left edge 33.4° from the centre, half of it counts: distance 0.
+        Check(Near(angular.Distance(near, 1100, 500)!.Value, 0) &&
+              CandidateRanking.Rank([wide, small, near], 1100, 500, angular).Select(node => node.Id)
+                  .SequenceEqual(["near", "small"]) &&
+              Near((angular with { BoxShare = 0 }).Distance(near, 1100, 500)!.Value, Math.Atan(0.3) * 180 / Math.PI),
+            "a near target stays a candidate while the gaze is on its body away from the centre");
+        // wide: centre 21.8° away, left edge 10.5° from the centre: distance 21.8 - 5.25.
+        Check(Near(angular.Distance(wide, 1100, 500)!.Value,
+                  Math.Atan(0.4) * 180 / Math.PI - 0.5 * (Math.Atan(0.4) - Math.Atan(0.2)) * 180 / Math.PI) &&
+              Near(angular.Distance(wide, 1500, 500)!.Value, 0),
+            "the box's angular radius towards the gaze is subtracted, scaled by the box share");
+        Check(angular.Angle("wide", 1100, 500) is double wideAngle && Near(wideAngle, Math.Atan(0.4) * 180 / Math.PI) &&
+              angular.Angle("missing", 1100, 500) == null && angular.Angle("small", double.NaN, 500) == null &&
+              angular.Distance(aimless, 1100, 500) == null,
+            "a target without an aim point or a gaze without a position has no angle");
+        var angularSelector = new CandidateSelection();
+        var angularSnapshot = new GameSnapshot("drg:test", new GameWindow(100, 0, 2000, 1000, 1), [wide, small, far], Angular: angular);
+        angularSelector.Update(angularSnapshot, new Fixation(0, 100, 1100, 500, 0, 6));
+        Check(angularSelector.Current is { Node.Id: "small", Count: 3 },
+            "selection picks the target nearest in angle, and rotation still covers all targets");
+        angularSelector.Update(angularSnapshot, new Fixation(200, 300, 600, 900, 0, 6));
+        Check(angularSelector.Current == null, "a gaze far from every aim point selects nothing");
+
+        // Gaze binding (1000 ticks per second, an observation every 10 ms).
+        var dwell = new GazeDwell(TimeSpan.FromMilliseconds(150), 0.6, TimeSpan.FromMilliseconds(300), 1000);
+        string? Observe(long from, long to, string? id)
+        {
+            string? bound = null;
+            for (long t = from; t <= to; t += 10) bound = dwell.Update(t, id, key => key != "gone");
+            return bound;
+        }
+        Check(Observe(0, 80, "a") == null && Observe(90, 90, "a") == "a",
+            "a target binds once it was nearest for most of the window, without a fixation");
+        Check(Observe(100, 180, "b") == "a" && Observe(190, 190, "b") == "b",
+            "switching needs the same majority, so the bound target holds against a newcomer for a while");
+        Check(Observe(200, 240, "a") == "b" && Observe(250, 290, "b") == "b",
+            "a short glance at another target does not switch");
+        Check(Observe(300, 590, null) == "b" && Observe(600, 600, null) == null,
+            "the bound target is released after the release time without being nearest");
+        Observe(610, 760, "gone");
+        Check(dwell.Bound == null, "a target that is gone never binds");
+        Observe(770, 930, "c");
+        Check(dwell.Bound == "c" && dwell.Update(940, "c", key => key != "c") == null,
+            "a bound target that disappears is released at once");
+        Expect<ArgumentOutOfRangeException>(() => new GazeDwell(TimeSpan.FromMilliseconds(150), 0.5, TimeSpan.Zero, 1000),
+            "the binding share must be a majority");
+
+        // Game selection binds by gaze on 3D views: the gaze follows "small" without a fixation.
+        var gameSelection = new GameGazeSelection(1000);
+        for (long t = 0; t <= 200; t += 10)
+        {
+            gameSelection.AddGaze(new PointF(1100 + t / 10f, 500), FixationConfidence.High, t);
+            gameSelection.Update(angularSnapshot, t);
+        }
+        Check(gameSelection.Current is { Node.Id: "small", Manual: false },
+            "game selection binds the gazed target on a 3D view while the gaze moves");
+        for (long t = 210; t <= 600; t += 10)
+        {
+            gameSelection.AddGaze(new PointF(600, 900), FixationConfidence.High, t);
+            gameSelection.Update(angularSnapshot, t);
+        }
+        Check(gameSelection.Current == null, "game selection releases the target when the gaze stays away");
+
+        // The DRG debug snapshot carries the view: 90° over 1920 px, viewport centre (-960, 540).
+        AngularTargets drgAngles = DrgProtocol.ToDebugSnapshot(parsed).Angular!;
+        Check(drgAngles.RadiusDeg == DrgProtocol.SelectionRadiusDeg &&
+              Near(drgAngles.Angle("e_1a", -960, 540)!.Value,
+                  Math.Atan(Math.Sqrt(2) * 40 / 960) * 180 / Math.PI) &&
+              drgAngles.Angle("e_2b", -960, 540) > 25,
+            "the DRG snapshot ranks enemies by the angle between gaze and aim point");
+        Check(DrgProtocol.ToAngularTargets(parsed with { Camera = parsed.Camera with { Fov = 0 } }) == null,
+            "a frame without a usable field of view has no angle ranking");
     }
 
     private sealed class NoListenerProfile : IGameProfile

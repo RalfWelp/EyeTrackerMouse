@@ -102,6 +102,9 @@ internal sealed record AppSettings
     public Keys GameRotateRightKey { get; init; } = Keys.F16;
     public Keys GameLeftClickKey { get; init; } = Keys.F17;
     public Keys GameRightClickKey { get; init; } = Keys.F18;
+    // Aim-lock profiles (DRG): toggles the gaze selection preview in game. These profiles
+    // have no target clicks, so it may share a key with them.
+    public Keys GameModeKey { get; init; } = Keys.F18;
     public bool UseKalman { get; init; } = true;
     public bool UseAdaptiveSmoothing { get; init; } = true;
     public bool UseVelocityDeadZone { get; init; } = true;
@@ -202,6 +205,12 @@ internal sealed record AppSettings
             (MoveKey, "Hold-to-move"),
             (ClickKey, "Left-click / drag")
         ];
+        if (!IsAllowedKey(GameModeKey))
+            throw new InvalidDataException("Game Bridge keys must be F1-F24, A-Z, or 0-9.");
+        foreach (var (key, action) in shortcuts.Where(entry => entry.Key == GameModeKey &&
+                     entry.Action is not ("Left-click target" or "Right-click target")))
+            throw new InvalidDataException(
+                $"Key '{key}' is assigned to both Aim mode toggle and {action}. Choose different keys.");
         for (int i = 0; i < gameKeys.Length; i++)
             for (int j = i + 1; j < shortcuts.Length; j++)
                 if (shortcuts[i].Key == shortcuts[j].Key)

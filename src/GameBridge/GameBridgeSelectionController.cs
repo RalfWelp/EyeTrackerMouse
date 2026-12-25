@@ -54,7 +54,9 @@ internal sealed class GameBridgeSelectionController : IDisposable
             settings.GameRotateRightKey != value.GameRotateRightKey ||
             settings.GameLeftClickKey != value.GameLeftClickKey ||
             settings.GameRightClickKey != value.GameRightClickKey;
+        bool modeChanged = settings.GameModeKey != value.GameModeKey;
         if (changed) ReleaseSelectionHotkeys(handle);
+        if (modeChanged && handle != IntPtr.Zero) hotkeys.ReleaseMode(handle, settings, ReportError);
         settings = value;
         return changed;
     }
@@ -161,6 +163,18 @@ internal sealed class GameBridgeSelectionController : IDisposable
         return ready;
     }
 
+    /// <summary>
+    /// The aim mode key (aim-lock profiles) is registered only while such a game is listened
+    /// to and in the foreground, so it never takes the key from other applications.
+    /// </summary>
+    public void RefreshModeKey(bool active, IntPtr handle)
+    {
+        currentHandle = handle;
+        if (handle == IntPtr.Zero) return;
+        if (!active) hotkeys.ReleaseMode(handle, settings, ReportError);
+        else if (hotkeys.EnsureMode(handle, settings) is string failure) ReportError(failure);
+    }
+
     public bool TryClick(string? shownId, string? shownScreen, bool foreground, IntPtr gameWindow, bool right)
     {
         if (timedClick.IsPressed) return false;
@@ -245,6 +259,7 @@ internal sealed class GameBridgeSelectionController : IDisposable
     public void HandleDestroyed(IntPtr handle)
     {
         ReleaseSelectionHotkeys(handle);
+        if (handle != IntPtr.Zero) hotkeys.ReleaseMode(handle, settings, ReportError);
         selectionWindow = IntPtr.Zero;
         ClearGaze();
         hotkeys.HandleDestroyed();
@@ -254,6 +269,7 @@ internal sealed class GameBridgeSelectionController : IDisposable
     public void Dispose()
     {
         StopSelection(currentHandle);
+        if (currentHandle != IntPtr.Zero) hotkeys.ReleaseMode(currentHandle, settings, ReportError);
         timedClick.Dispose();
     }
 }

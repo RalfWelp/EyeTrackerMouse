@@ -20,7 +20,7 @@ internal sealed class GameSelectionHotkeyWindow : NativeWindow, IDisposable
         long id = message.WParam.ToInt64();
         if (message.Msg == WindowsInput.HotkeyMessage &&
             id is GameSelectionHotkeys.Previous or GameSelectionHotkeys.Next or
-                GameSelectionHotkeys.LeftClick or GameSelectionHotkeys.RightClick)
+                GameSelectionHotkeys.LeftClick or GameSelectionHotkeys.RightClick or GameSelectionHotkeys.ModeToggle)
         {
             HotkeyPressed?.Invoke(id);
             return;

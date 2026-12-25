@@ -529,19 +529,49 @@ aufzeichnen; das Spiel wird nicht beeinflusst.
   beim Zeichnen im Mittel 12–14 ms (max. 25 ms), Zeichnen 0,0–0,4 ms
   (max. 1,1 ms); subjektiv läuft das Overlay gut mit. Die Zielwahl
   liest die Daten direkt und hängt nicht am Overlay.
-- [ ] Kandidatenauswahl in **Winkeln statt Pixeln**: Blickstrahl aus
+- [x] Kandidatenauswahl in **Winkeln statt Pixeln**: Blickstrahl aus
   Blickpunkt, Viewport und FOV berechnen; Winkelabstand zu jedem
   Gegner-Zielpunkt (Boxmitte, nicht die Box selbst, siehe „Engere
   Rahmen“) (3.6).
-- [ ] Zielbindung für Bewegtziele: statt I-DT-Fixation ein
+  Umsetzung: `ViewProjection` und `AngularTargets` (`src/Targeting/ViewAngles.cs`);
+  der DRG-Snapshot trägt Projektion (Viewport, horizontales FOV) und
+  Zielpunkte. Abstand = Winkel zur Boxmitte minus die Hälfte des
+  Winkelradius der Box in Blickrichtung (Ellipse durch die Boxkanten),
+  mindestens 0; so bleibt ein naher Gegner Kandidat, solange der Blick
+  auf seinem Körper liegt, und die zu breiten Boxen stehlen kaum. Radius
+  5°, bei Gleichstand gewinnt die nähere Mitte. Die Zielauswahl ist für
+  DRG als Vorschau freigeschaltet, Zielklicks bleiben gesperrt. Im Spiel
+  bestätigt: funktioniert gut, auch bei nahen Gegnern.
+- [x] Zielbindung für Bewegtziele: statt I-DT-Fixation ein
   zielverankertes Verweilen (der Blick folgt dem Gegner, Smooth Pursuit);
   Hysterese und Mindestverweildauer. Neue Logik in `src/Targeting/` ohne
   UI-Abhängigkeit, mit Unit-Tests auf synthetischen Bahnen.
-- [ ] Priorität: Sichtlinie, Distanz, Winkel; das aktuelle Ziel wird
+  Umsetzung: `GazeDwell` (`src/Targeting/GazeDwell.cs`). Bei jeder
+  Aktualisierung (etwa 60 Hz) wird der nächste Kandidat zum über 40 ms
+  gemittelten Rohblick bestimmt. Gebunden wird ein Gegner, der in den
+  letzten 150 ms in mindestens 60 % der Beobachtungen und seit mindestens
+  90 ms der nächste war; ein Wechsel braucht dieselbe Mehrheit
+  (Hysterese), Freigabe nach 300 ms ohne Treffer oder sofort, wenn der
+  Gegner verschwindet. Im Spiel bestätigt: flüssiger als die Fixation.
+  Offen: Blinzeln und Blickproben geringer Konfidenz setzen die Auswahl
+  noch sofort zurück (wie bei StS2); Startwerte in den Aufnahmen prüfen.
+- [x] Priorität: Sichtlinie, Distanz, Winkel; das aktuelle Ziel wird
   bevorzugt (Hysterese). Gegner ohne Sichtlinie und tote Gegner sind
   ausgeschlossen. (Beobachtung: die Sichtlinie gilt im Game als unterbrochen, wenn der Gegner auch teilweise verdeckt ist. Ein Spieler würde den Gegner aber vielleicht trotzdem identifizieren. Das führt vielleicht zu Frust, wenn der Autosnap dann nicht funktioniert. Dafür brauchen wir noch ne Lösung, Mir ist aufgefallen, dass Durch Bewegung des Spielers und der Gegner die Sichtlinie manchmal nur ganz kurz unterbrochen wird, das ist auch ein Edge-Case den wir berücksichtigen sollten)
-- [ ] Modus-Taste (Profil-Hotkey) schaltet den Aim-Lock-Modus an und aus;
+  Stand: weitgehend durch die vorigen Punkte abgedeckt. Tote Gegner
+  sendet die Mod nicht; ohne Sichtlinie ist ein Gegner kein Kandidat, ein
+  einziger freier Strahl genügt aber (Teilverdeckung bleibt wählbar), und
+  kurze Unterbrechungen überbrückt die Haltezeit von 200 ms; das aktuelle
+  Ziel ist über die Mehrheitsregel von `GazeDwell` bevorzugt. Eine
+  Gewichtung nach Distanz entfällt vorerst; ob sie nötig ist, zeigen die
+  Aufnahmen.
+- [x] Modus-Taste (Profil-Hotkey) schaltet den Aim-Lock-Modus an und aus;
   im Modus zeigt das Overlay den Favoriten, **ohne** zu zielen.
+  Umsetzung: Einstellung „Aim mode on/off (DRG)“, Standard F18 (darf sich
+  mit dem Ziel-Rechtsklick überschneiden, den Aim-Lock-Profile nicht
+  nutzen). Die Taste ist nur registriert, solange ein Aim-Lock-Profil
+  lauscht und das Spiel im Vordergrund ist, und schaltet die
+  Auswahl-Vorschau an und aus.
 - [ ] Mehrere passive Runs aufzeichnen; im Replay messen, wie oft der
   Favorit der Gegner ist, den man anschließend trifft (`drg_event` Treffer als
   Label), und bei welchem Radius und Verweilwert.

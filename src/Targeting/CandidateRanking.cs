@@ -9,7 +9,21 @@ internal static class CandidateRanking
         return dx * dx + dy * dy;
     }
 
-    public static GameNode[] Rank(IEnumerable<GameNode> nodes, double x, double y) =>
-        nodes.OrderBy(node => DistanceSquared(x, y, node.Rect))
-            .ThenBy(node => node.Id, StringComparer.Ordinal).ToArray();
+    /// <summary>
+    /// Nodes nearest to the gaze first: by pixel distance to the rectangle (2D screens), or,
+    /// for a 3D view, by angular distance (<see cref="AngularTargets.Distance"/>), keeping only
+    /// targets within the radius; ties (gaze on several bodies) go to the nearer aim point.
+    /// </summary>
+    public static GameNode[] Rank(IEnumerable<GameNode> nodes, double x, double y, AngularTargets? angular = null)
+    {
+        if (angular == null)
+            return nodes.OrderBy(node => DistanceSquared(x, y, node.Rect))
+                .ThenBy(node => node.Id, StringComparer.Ordinal).ToArray();
+        return nodes.Select(node => (Node: node, Distance: angular.Distance(node, x, y), Angle: angular.Angle(node.Id, x, y)))
+            .Where(entry => entry.Distance is double distance && distance <= angular.RadiusDeg)
+            .OrderBy(entry => entry.Distance)
+            .ThenBy(entry => entry.Angle)
+            .ThenBy(entry => entry.Node.Id, StringComparer.Ordinal)
+            .Select(entry => entry.Node).ToArray();
+    }
 }

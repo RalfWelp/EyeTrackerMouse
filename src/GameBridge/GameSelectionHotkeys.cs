@@ -8,15 +8,30 @@ internal sealed class GameSelectionHotkeys(
     public const int Next = 0x5402;
     public const int LeftClick = 0x5403;
     public const int RightClick = 0x5404;
+    public const int ModeToggle = 0x5405;
 
     private bool previous;
     private bool next;
     private bool left;
     private bool right;
+    private bool mode;
 
     public bool RotationRegistered => previous && next;
     public bool ClicksRegistered => left && right;
     public bool AnyClickRegistered => left || right;
+    public bool ModeRegistered => mode;
+
+    public string? EnsureMode(IntPtr handle, AppSettings settings)
+    {
+        if (mode) return null;
+        var result = register(handle, ModeToggle, settings.GameModeKey, false);
+        if (!result.Success) return Failure(settings.GameModeKey, result.Error);
+        mode = true;
+        return null;
+    }
+
+    public void ReleaseMode(IntPtr handle, AppSettings settings, Action<string> report) =>
+        Release(handle, ModeToggle, settings.GameModeKey, ref mode, report);
 
     public string? EnsureRotation(IntPtr handle, AppSettings settings)
     {
@@ -64,7 +79,7 @@ internal sealed class GameSelectionHotkeys(
         Release(handle, Next, settings.GameRotateRightKey, ref next, report);
     }
 
-    public void HandleDestroyed() => previous = next = left = right = false;
+    public void HandleDestroyed() => previous = next = left = right = mode = false;
 
     private void Release(IntPtr handle, int id, Keys key, ref bool registered, Action<string> report)
     {

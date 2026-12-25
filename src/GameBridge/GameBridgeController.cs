@@ -59,8 +59,11 @@ internal sealed class GameBridgeController : IDisposable
     /// <summary>The running bridge's profile, or the selected one while stopped.</summary>
     public IGameProfile CurrentProfile => bridge?.Profile ?? Profile;
 
-    /// <summary>Gaze selection with target clicks exists only for UI click profiles, not for aim lock.</summary>
-    public bool SupportsSelection => CurrentProfile.Interaction == GameInteractionMode.UiClickSelection;
+    /// <summary>Gaze selection: for every profile; for aim lock (DRG) it previews the candidate.</summary>
+    public bool SupportsSelection => true;
+
+    /// <summary>Target clicks (moving the cursor and clicking) exist only for UI click profiles.</summary>
+    public bool SupportsClicks => CurrentProfile.Interaction == GameInteractionMode.UiClickSelection;
 
     public void SetDiagnosticsVisible(bool visible)
     {
@@ -148,8 +151,6 @@ internal sealed class GameBridgeController : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (bridge == null) throw new InvalidOperationException("Start the game listener before selecting targets.");
-        if (!SupportsSelection)
-            throw new InvalidOperationException($"{bridge.Profile.DisplayName} has no gaze click selection.");
         Selection.ToggleSelection();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -158,6 +159,8 @@ internal sealed class GameBridgeController : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (bridge == null) throw new InvalidOperationException("Start the game listener before enabling target clicks.");
+        if (!SupportsClicks)
+            throw new InvalidOperationException($"{bridge.Profile.DisplayName} has no target clicks.");
         if (!Selection.SelectionRequested) throw new InvalidOperationException("Start gaze selection before enabling target clicks.");
         if (Selection.Recording) throw new InvalidOperationException("Target clicks are unavailable during passive recording.");
         Selection.ToggleClicks();

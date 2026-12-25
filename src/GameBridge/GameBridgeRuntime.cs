@@ -61,6 +61,15 @@ internal sealed class GameBridgeRuntime : IDisposable
 
     private void OnHotkeyPressed(long id)
     {
+        if (id == GameSelectionHotkeys.ModeToggle)
+        {
+            if (controller.ActiveBridge != null && !controller.SupportsClicks && !selection.ClickInProgress)
+            {
+                controller.ToggleSelection();
+                Refresh();
+            }
+            return;
+        }
         if (id is GameSelectionHotkeys.LeftClick or GameSelectionHotkeys.RightClick)
         {
             if (selection.ClickInProgress) return;
@@ -91,6 +100,7 @@ internal sealed class GameBridgeRuntime : IDisposable
         selection.CheckClickErrors(hotkeyHandle);
         if (controller.ActiveBridge == null)
         {
+            selection.RefreshModeKey(false, hotkeyHandle);
             Status = null;
             SelectionReady = false;
             Updated?.Invoke(this, EventArgs.Empty);
@@ -98,6 +108,7 @@ internal sealed class GameBridgeRuntime : IDisposable
         }
 
         var (foreground, gameWindow) = gameForeground();
+        selection.RefreshModeKey(!controller.SupportsClicks && foreground && gameWindow != IntPtr.Zero, hotkeyHandle);
         GameBridgeStatus bridgeStatus = controller.GetStatus(foreground)
             ?? throw new InvalidOperationException("The game listener stopped during refresh.");
         long now = bridgeStatus.NowTicks;

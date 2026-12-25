@@ -94,7 +94,7 @@
             <Border Style="{DynamicResource Card}">
                 <StackPanel>
                     <TextBlock Text="Game Bridge" FontSize="17" FontWeight="SemiBold"/>
-                    <TextBlock Text="All Game Bridge shortcuts must use different keys from each other and Direct Cursor Control."
+                    <TextBlock Text="All Game Bridge shortcuts must use different keys from each other and Direct Cursor Control. The aim mode key may share a key with the target clicks, which aim-lock games do not use."
                                Foreground="#AEB6C3" TextWrapping="Wrap" Margin="0,8,0,0"/>
                     <WrapPanel>
                         <StackPanel Style="{StaticResource SettingField}">
@@ -112,6 +112,10 @@
                         <StackPanel Style="{StaticResource SettingField}">
                             <TextBlock Text="Right-click target" Style="{StaticResource SettingLabel}"/>
                             <ComboBox x:Name="GameRightClickKey" AutomationProperties.Name="Game Bridge right-click key" Style="{DynamicResource DarkCombo}"/>
+                        </StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Aim mode on/off (DRG)" Style="{StaticResource SettingLabel}"/>
+                            <ComboBox x:Name="GameModeKey" AutomationProperties.Name="Game Bridge aim mode key" Style="{DynamicResource DarkCombo}"/>
                         </StackPanel>
                     </WrapPanel>
                 </StackPanel>

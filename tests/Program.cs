@@ -112,6 +112,12 @@ try
     SettingsStore.Save(profile, original);
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { Smoothing = 0 }), "smoothing bounds");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { TrackingTimeoutMs = 99 }), "timeout bounds");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { GameModeKey = original.GameRotateLeftKey }),
+        "aim mode key differs from the rotation keys");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { GameModeKey = original.PauseKey }),
+        "aim mode key differs from Direct Cursor Control keys");
+    Check(original.GameModeKey == original.GameRightClickKey,
+        "aim mode key may share its default F18 with the target right-click, which aim-lock games do not use");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { Version = 2 }), "version");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { Theme = (AppTheme)99 }), "theme");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { ResumeWindowMs = 999 }), "resume window bounds");

@@ -72,6 +72,8 @@ internal static class DrgProtocol
 {
     public const int MaxEnemies = 1000;
     public const int MaxRays = 16;
+    /// <summary>Largest angle between gaze and aim point for a candidate (3.6: start 3–5°, tuned in D2).</summary>
+    public const double SelectionRadiusDeg = 5;
     /// <summary>Enemies whose visibility rays the debug overlay draws, nearest first.</summary>
     public const int OverlayRayEnemies = 3;
     public static readonly string[] SessionModes = ["solo", "host", "client"];
@@ -178,7 +180,25 @@ internal static class DrgProtocol
         new($"drg:{frame.Session.Map ?? "unknown"}", frame.Window,
             frame.Enemies.Select(enemy => new GameNode(enemy.Id, enemy.Class, enemy.Rect, 0,
                 held != null && held.TryGetValue(enemy.Id, out HeldVisibility visibility) ? visibility.Visible : enemy.LineOfSight,
-                false, null)).ToArray());
+                false, null)).ToArray(),
+            Angular: ToAngularTargets(frame));
+
+    /// <summary>
+    /// Candidate ranking by view angle (3.6): the projection from the client area's position,
+    /// the viewport size and the camera's horizontal field of view, and each enemy's aim
+    /// point (the box centre the mod projects). Null if the frame has no usable view.
+    /// </summary>
+    public static AngularTargets? ToAngularTargets(DrgFrame frame)
+    {
+        int[]? vp = frame.Viewport;
+        double width = vp is [> 0, > 0] ? vp[0] : frame.Window.Width;
+        double height = vp is [> 0, > 0] ? vp[1] : frame.Window.Height;
+        if (ViewProjection.Create(frame.Window.X, frame.Window.Y, width, height, frame.Camera.Fov) is not ViewProjection view)
+            return null;
+        var aim = new Dictionary<string, double[]>(StringComparer.Ordinal);
+        foreach (DrgEnemy enemy in frame.Enemies) aim.TryAdd(enemy.Id, enemy.Aim);
+        return new AngularTargets(view, aim, SelectionRadiusDeg);
+    }
 
     /// <summary>Each enemy's direct line of sight, as input for <see cref="VisibilityHold"/>.</summary>
     public static IEnumerable<(string Id, bool Visible)> LineOfSight(DrgFrame frame) =>

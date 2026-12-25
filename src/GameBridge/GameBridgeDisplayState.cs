@@ -44,7 +44,8 @@ internal sealed record GameBridgeDisplayState(
             connection = $"{connectionState} | localhost:{bridge.Port} | {counters} | " +
                 $"Invalid: {current.InvalidMessages}{overlayStatus}";
             error = current.Error == null ? "" : $"Receiver / message error: {current.Error}";
-            selectionStatus = selection.Error ?? (aimLock ? $"{profile.DisplayName}: gaze aim lock is planned; the bridge is passive." :
+            selectionStatus = selection.Error ?? (aimLock && !selection.SelectionRequested
+                    ? $"{profile.DisplayName}: gaze selection previews the candidate by view angle; aim lock is planned." :
                 !selection.SelectionRequested ? "Gaze selection overlay off." :
                 !runtime.SelectionReady ? "Gaze selection: waiting for focused game and fresh snapshot." :
                 current.Snapshot?.Aim is GameAim { IsSupported: false } unsupported
@@ -53,7 +54,7 @@ internal sealed record GameBridgeDisplayState(
                     ? "No valid visible card target or play zone is available." :
                 selection.Current is SelectedCandidate selected
                     ? $"Gaze selection: {selected.Node.Id} ({controller.Settings.GameRotateLeftKey}/{controller.Settings.GameRotateRightKey}; " +
-                        (selection.ClicksRequested ? $"{controller.Settings.GameLeftClickKey} left / {controller.Settings.GameRightClickKey} right)." : "target clicks disabled).")
+                        (aimLock ? "preview, no target clicks)." : selection.ClicksRequested ? $"{controller.Settings.GameLeftClickKey} left / {controller.Settings.GameRightClickKey} right)." : "target clicks disabled).")
                     : "Gaze selection: waiting for a stable, valid gaze.");
             if (current.DrgFrame is DrgFrame frame)
             {
@@ -84,6 +85,6 @@ internal sealed record GameBridgeDisplayState(
         return new(listenerText, overlayText, selectionText, clickText, connection, snapshot, click, error, selectionStatus,
             !selection.Recording && (listening || profile.ListenerAvailable), listening,
             listening && hotkeysAvailable && controller.SupportsSelection,
-            listening && hotkeysAvailable && controller.SupportsSelection && selection.SelectionRequested && !selection.Recording);
+            listening && hotkeysAvailable && controller.SupportsClicks && selection.SelectionRequested && !selection.Recording);
     }
 }

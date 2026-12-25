@@ -19,7 +19,7 @@ internal sealed class DrgProfile : IGameProfile
     public bool ListenerAvailable => true;
     public string Description =>
         "Deep Rock Galactic with the DrgGazeBridge UE4SS mod sends the camera and the enemies on screen " +
-        "over localhost UDP. The bridge is passive: it shows and records them; aim lock is planned.";
+        "over localhost UDP. Heimdall shows and records them; gaze selection previews the candidate by view angle; aim lock is planned.";
 
     public object ParseMessage(string kind, JsonElement root) => DrgProtocol.Parse(kind, root);
 }
