@@ -55,6 +55,7 @@
     <Compile Include="..\src\GameBridge\GameTargetActions.cs" Link="GameTargetActions.cs" />
     <Compile Include="..\src\GameBridge\WindowsGameTargetEnvironment.cs" Link="WindowsGameTargetEnvironment.cs" />
     <Compile Include="..\src\GameBridge\GameBridgeOverlay.cs" Link="GameBridgeOverlay.cs" />
+    <Compile Include="..\src\GameBridge\OverlayTiming.cs" Link="OverlayTiming.cs" />
     <Compile Include="..\src\GameBridge\SelectionOverlay.cs" Link="SelectionOverlay.cs" />
     <Compile Include="..\src\Targeting\FixationDetector.cs" Link="FixationDetector.cs" />
     <Compile Include="..\src\Targeting\CandidateRanking.cs" Link="CandidateRanking.cs" />

@@ -495,14 +495,44 @@ aufzeichnen; das Spiel wird nicht beeinflusst.
   Sichtlinie gegenüber 46 % Engine (15 % nur Strahlen, 1 % nur Engine);
   Strahlen im Mittel 66 µs je Frame (p95 163 µs, max. 1504 µs). Kleine
   Stichprobe; in den Aufnahmen für die Zielwahl erneut prüfen.
-- [ ] Engere Rahmen für nahe Gegner (D1: etwa 1,5- bis 2-fach zu groß):
+- [x] Engere Rahmen für nahe Gegner (D1: etwa 1,5- bis 2-fach zu groß):
   größere Seite statt Diagonale der Weltbox oder Mesh-Bounds.
-- [ ] Verzögerung des Overlays beim Drehen messen (Hinweis: Heimdall
+  Ergebnis (Mod 0.5.3): Halbbreite jetzt als Ausdehnung der Weltbox
+  entlang der Kamera-Rechtsachse statt Diagonale (bis 41 % schmaler).
+  Weiter wurde bewusst nicht optimiert: Die Weltbox ist die
+  achsenparallele Hülle der gedrehten Komponenten-Boxen (Diagnose 0.5.1:
+  Kugel r = 60 cm ergibt Box ±80 cm), und die lokalen Mesh-Bounds aus dem
+  Asset sind noch größer (Grunt etwa 1,5 × 2 m, Versuch 0.5.2 verworfen).
+  Wirklich eng wären nur Knochenpositionen pro Frame. Das lohnt nicht,
+  weil die Box zum Zielen nicht gebraucht wird: Zielpunkt ist die
+  Boxmitte, die in den Screenshots gut auf dem Körper sitzt, und die
+  Kandidatenauswahl nimmt den Winkel zur Mitte statt zur Box (siehe
+  unten). Zu große Overlay-Rahmen sind nur ein Schönheitsfehler.
+- [ ] Zielpunkt bei Teilsicht (Idee aus dem Strahlentest): Ist nur ein
+  Teil des Gegners sichtbar, auf den sichtbaren Teil zielen statt auf
+  die Mitte, zumindest als Option. Grundlage sind die fünf Strahlen.
+  Vorbedingung: „frei“ unterscheiden in „Gegner getroffen“ und „nichts
+  getroffen“. Ein Randpunkt neben dem Körper gilt heute als frei, weil
+  der Strahl am Gegner vorbei ins Leere geht; als Zielpunkt taugen nur
+  Strahlen, die den Gegner selbst treffen.
+- [x] Verzögerung des Overlays beim Drehen messen (Hinweis: Heimdall
   zeichnet das Debug-Overlay nur alle 100 ms neu, `GameBridgeRuntime`; Timer 25 ms
   plus Übertragung) und bewerten, ob sie die Zielwahl stört.
+  Ergebnis: Die Übertragung Mod → Heimdall ist vernachlässigbar (beide
+  Seiten nutzen den Performance Counter; Aufnahme 14:25, 19 093 Frames:
+  Median 70 µs, p99 164 µs; Frame-Abstand 16,7 ms, p99 18,2 ms). Der
+  Nachlauf kam allein aus Heimdall (bis etwa 130 ms). Jetzt zeichnet das
+  Overlay bei jedem neuen Frame neu, der Timer läuft bei sichtbarem
+  Overlay mit 10 ms (Windows-Takt etwa 15,6 ms), sonst 25 ms. Eine
+  Messzeile oben links zeigt Bildrate, Datenalter und Zeichendauer.
+  Im Spiel (2560 × 1440, 23 Stichproben): 54–60 Bilder/s, Datenalter
+  beim Zeichnen im Mittel 12–14 ms (max. 25 ms), Zeichnen 0,0–0,4 ms
+  (max. 1,1 ms); subjektiv läuft das Overlay gut mit. Die Zielwahl
+  liest die Daten direkt und hängt nicht am Overlay.
 - [ ] Kandidatenauswahl in **Winkeln statt Pixeln**: Blickstrahl aus
   Blickpunkt, Viewport und FOV berechnen; Winkelabstand zu jedem
-  Gegner-Zielpunkt bzw. zur Bounding-Box (3.6).
+  Gegner-Zielpunkt (Boxmitte, nicht die Box selbst, siehe „Engere
+  Rahmen“) (3.6).
 - [ ] Zielbindung für Bewegtziele: statt I-DT-Fixation ein
   zielverankertes Verweilen (der Blick folgt dem Gegner, Smooth Pursuit);
   Hysterese und Mindestverweildauer. Neue Logik in `src/Targeting/` ohne
@@ -534,6 +564,11 @@ begründet, nicht geraten.
   in öffentlichen Lobbys (erlaubt: solo, Freundes- oder private Lobby) und stoppt ohne Heartbeat
   sofort. Heimdall sperrt den Lock während einer passiven Aufnahme (wie
   Zielklicks bei StS2) und bei pausiertem Tracking.
+- [ ] Schwachstellen-Modus (nach dem normalen Lock): Bei Gegnern, bei
+  denen die Boxmitte nicht reicht, auf einen bestimmten Teilbereich des
+  Modells zielen (Schwachstelle, z. B. über Socket oder Knochen je
+  Gegnerklasse). Quelle für die Schwachstellen je Gegner: Tabelle im
+  DRG-Wiki, https://deeprockgalactic.fandom.com/wiki/Creatures
 - [ ] Optionaler Fallback, falls die Mod-Rotation in D0 scheitert:
   relative `SendInput`-Bewegung im geschlossenen Regelkreis mit
   gemessener Sensitivität.

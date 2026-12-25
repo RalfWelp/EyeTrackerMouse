@@ -15,6 +15,8 @@ internal sealed class GameBridgeOverlay : Form, IGameBridgeOverlay
     private GameClick? click;
     private SelectedCandidate? selection;
     private IReadOnlyList<OverlayProbe> probes = [];
+    private long dataTicks;
+    private readonly OverlayTiming timing = new(System.Diagnostics.Stopwatch.Frequency);
     private const float ProbeRadius = 4;
 
     public GameBridgeOverlay()
@@ -45,9 +47,10 @@ internal sealed class GameBridgeOverlay : Form, IGameBridgeOverlay
     }
 
     public void UpdateSnapshot(GameSnapshot next, GameClick? lastClick, SelectedCandidate? selected = null,
-        IReadOnlyList<OverlayProbe>? nextProbes = null)
+        IReadOnlyList<OverlayProbe>? nextProbes = null, long nextDataTicks = 0)
     {
         probes = nextProbes ?? [];
+        dataTicks = nextDataTicks;
         Rectangle bounds = SystemInformation.VirtualScreen;
         if (Bounds != bounds) Bounds = bounds;
         snapshot = next;
@@ -64,6 +67,7 @@ internal sealed class GameBridgeOverlay : Form, IGameBridgeOverlay
     {
         base.OnPaint(e);
         if (snapshot == null) return;
+        long paintStart = System.Diagnostics.Stopwatch.GetTimestamp();
 
         using var enabledPen = new Pen(Color.Lime, 1);
         using var disabledPen = new Pen(Color.Gray, 1);
@@ -104,6 +108,18 @@ internal sealed class GameBridgeOverlay : Form, IGameBridgeOverlay
                     TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             }
         }
+        if (dataTicks > 0) DrawTiming(e.Graphics, paintStart);
+    }
+
+    // Timing line (top left): last second's paint rate, data age at paint and paint time.
+    // The paint time covers everything drawn before this line.
+    private void DrawTiming(Graphics graphics, long paintStart)
+    {
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        timing.Add(now, dataTicks, now - paintStart);
+        if (timing.Last is not OverlayTimingSummary summary) return;
+        TextRenderer.DrawText(graphics, summary.Label(), Font, new Point(8, 8), Color.White, Color.Black,
+            TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
     }
 
     // Ray target points: filled green when free, red when blocked; label under the box.

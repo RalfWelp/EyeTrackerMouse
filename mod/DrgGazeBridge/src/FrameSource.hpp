@@ -625,7 +625,9 @@ namespace DrgGaze
                 // camera's right vector, vertical half-extent along world Z). They lie at about
                 // the depth of the centre, so close enemies do not blow the box up the way
                 // world-box corners near or behind the camera plane do.
-                const float half_w = std::sqrt(e.extent.X * e.extent.X + e.extent.Y * e.extent.Y);
+                // Half-width of the world box along the camera's right vector (its exact
+                // screen-horizontal support); the diagonal overstated it by up to 41 %.
+                const float half_w = std::abs(right.X) * e.extent.X + std::abs(right.Y) * e.extent.Y;
                 const Vec3 points[4]{
                         {e.origin.X + right.X * half_w, e.origin.Y + right.Y * half_w, e.origin.Z},
                         {e.origin.X - right.X * half_w, e.origin.Y - right.Y * half_w, e.origin.Z},

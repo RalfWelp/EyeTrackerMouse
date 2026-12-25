@@ -8,7 +8,7 @@ internal interface IGameBridgeOverlay : IDisposable
     void Show();
     void Hide();
     void UpdateSnapshot(GameSnapshot snapshot, GameClick? click, SelectedCandidate? selection = null,
-        IReadOnlyList<OverlayProbe>? probes = null);
+        IReadOnlyList<OverlayProbe>? probes = null, long dataTicks = 0);
 }
 
 internal interface ISelectionOverlay : IDisposable

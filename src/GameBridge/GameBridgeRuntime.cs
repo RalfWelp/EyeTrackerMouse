@@ -17,6 +17,11 @@ internal sealed class GameBridgeRuntime : IDisposable
     private IGameBridgeOverlay? overlay;
     private ISelectionOverlay? selectionOverlay;
     private long nextDebugOverlayUpdate;
+    private long drawnSnapshotTicks;
+    // Timer while the debug overlay is shown: Windows rounds to its ~15.6 ms tick, so this
+    // repaints about once per game frame at 60 Hz. Otherwise 25 ms suffices for selection.
+    private static readonly TimeSpan OverlayInterval = TimeSpan.FromMilliseconds(10);
+    private static readonly TimeSpan IdleInterval = TimeSpan.FromMilliseconds(25);
     private bool disposed;
 
     public GameBridgeRuntime(GameBridgeController controller, GameSelectionHotkeyWindow hotkeyWindow,
@@ -101,15 +106,23 @@ internal sealed class GameBridgeRuntime : IDisposable
         if (bridgeStatus.ShowOverlay)
         {
             overlay ??= overlayFactory.CreateDebugOverlay();
-            if (now >= nextDebugOverlayUpdate || !overlay.Visible)
+            // Repaint on every new snapshot, and at least every 100 ms (clicks, staleness).
+            if (current.LastSnapshotTicks != drawnSnapshotTicks || now >= nextDebugOverlayUpdate || !overlay.Visible)
             {
                 overlay.UpdateSnapshot(current.Snapshot!, bridgeStatus.RecentClick, null,
-                    current.DrgFrame is DrgFrame drgFrame ? DrgProtocol.ToOverlayProbes(drgFrame, current.DrgVisibility) : null);
+                    current.DrgFrame is DrgFrame drgFrame ? DrgProtocol.ToOverlayProbes(drgFrame, current.DrgVisibility) : null,
+                    current.LastSnapshotTicks);
+                drawnSnapshotTicks = current.LastSnapshotTicks;
                 nextDebugOverlayUpdate = now + Stopwatch.Frequency / 10;
             }
             if (!overlay.Visible) overlay.Show();
+            if (timer.Interval != OverlayInterval) timer.Interval = OverlayInterval;
         }
-        else overlay?.Hide();
+        else
+        {
+            overlay?.Hide();
+            if (timer.Interval != IdleInterval) timer.Interval = IdleInterval;
+        }
         if (selectionReady && current.Snapshot is GameSnapshot activeSnapshot &&
             selection.Current is SelectedCandidate activeSelection)
         {

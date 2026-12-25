@@ -304,6 +304,18 @@ internal static class GameProfileTests
             new Dictionary<string, HeldVisibility> { ["e_2b"] = new(true, true, 80) });
         Check(heldDebug.Nodes[1].Enabled && heldDebug.Nodes[0].Enabled,
             "the debug snapshot uses the held visibility, and the raw line of sight for enemies without one");
+
+        // Overlay timing summary per second (1000 ticks per second).
+        var timing = new OverlayTiming(1000);
+        timing.Add(0, -20, 2);
+        timing.Add(500, 480, 4);
+        Check(timing.Last == null, "the overlay timing has no summary before a full second");
+        timing.Add(1000, 990, 1);
+        Check(timing.Last is { Paints: 2, AgeMeanMs: 20, AgeMaxMs: 20, PaintMeanMs: 3, PaintMaxMs: 4 } &&
+              timing.Last.Value.Label() == "overlay 2/s | data age 20 ms (max 20) | paint 3.0 ms (max 4.0)",
+            "the overlay timing summarises paints, data age and paint time per second");
+        timing.Add(3000, 2990, 1);
+        Check(timing.Last is { Paints: 1, AgeMeanMs: 10 }, "each summary covers only its own window");
     }
 
     private sealed class NoListenerProfile : IGameProfile
