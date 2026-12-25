@@ -28,6 +28,7 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
         GameLeftClickKey.ItemsSource = keys;
         GameRightClickKey.ItemsSource = keys;
         GameModeKey.ItemsSource = keys;
+        GameLockKey.ItemsSource = keys;
         DefaultMode.ItemsSource = new[] { "Continuous", "Hold selected key" };
         Theme.ItemsSource = new[] { "Dark", "Light" };
         foreach (var input in new[] { TrackingTimeout, ResumeWindow, Smoothing, KalmanProcess, KalmanMeasurement,
@@ -41,7 +42,7 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
             input.Unchecked += (_, _) => MarkEdited();
         }
         foreach (var input in new[] { PauseKey, MoveKey, ClickKey, GameRotateLeftKey, GameRotateRightKey,
-                     GameLeftClickKey, GameRightClickKey, GameModeKey, DefaultMode, Theme })
+                     GameLeftClickKey, GameRightClickKey, GameModeKey, GameLockKey, DefaultMode, Theme })
             input.SelectionChanged += (_, _) => MarkEdited();
         SetValues(services.Settings);
     }
@@ -64,6 +65,7 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
             GameLeftClickKey.SelectedItem = values.GameLeftClickKey;
             GameRightClickKey.SelectedItem = values.GameRightClickKey;
             GameModeKey.SelectedItem = values.GameModeKey;
+            GameLockKey.SelectedItem = values.GameLockKey;
             TrackingTimeout.Text = Format(values.TrackingTimeoutMs);
             AutoResume.IsChecked = values.AutoResume;
             ResumeWindow.Text = Format(values.ResumeWindowMs);
@@ -102,6 +104,7 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
             GameLeftClickKey.SelectedItem is not System.Windows.Forms.Keys gameLeftClick ||
             GameRightClickKey.SelectedItem is not System.Windows.Forms.Keys gameRightClick ||
             GameModeKey.SelectedItem is not System.Windows.Forms.Keys gameMode ||
+            GameLockKey.SelectedItem is not System.Windows.Forms.Keys gameLock ||
             DefaultMode.SelectedIndex < 0 || Theme.SelectedIndex < 0)
             throw new InvalidDataException("Select all Direct Cursor Control and Game Bridge keys, movement mode, and theme.");
         var result = services.Settings with
@@ -113,7 +116,7 @@ public partial class SettingsPanel : System.Windows.Controls.UserControl
             DefaultMode = DefaultMode.SelectedIndex == 0 ? MovementMode.Continuous : MovementMode.HoldF9,
             KeyboardClickEnabled = KeyboardClick.IsChecked == true, ClickKey = click,
             GameRotateLeftKey = rotateLeft, GameRotateRightKey = rotateRight,
-            GameLeftClickKey = gameLeftClick, GameRightClickKey = gameRightClick, GameModeKey = gameMode,
+            GameLeftClickKey = gameLeftClick, GameRightClickKey = gameRightClick, GameModeKey = gameMode, GameLockKey = gameLock,
             TrackingTimeoutMs = ReadInteger(TrackingTimeout, "Tracking timeout"),
             AutoResume = AutoResume.IsChecked == true,
             ResumeWindowMs = ReadInteger(ResumeWindow, "Resume window"),

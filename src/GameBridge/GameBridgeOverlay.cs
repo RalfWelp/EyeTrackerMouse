@@ -120,9 +120,15 @@ internal sealed class GameBridgeOverlay : Form, IGameBridgeOverlay
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
         timing.Add(now, dataTicks, now - paintStart);
         if (timing.Last is not OverlayTimingSummary summary) return;
-        string label = status is null ? summary.Label() : $"{summary.Label()} | {status}";
-        TextRenderer.DrawText(graphics, label, Font, new Point(8, 8), Color.White, Color.Black,
-            TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+        // Further status lines (DRG: aim mode and lock) go below the first.
+        string[] lines = (status is null ? summary.Label() : $"{summary.Label()} | {status}").Split('\n');
+        int y = 8;
+        foreach (string line in lines)
+        {
+            TextRenderer.DrawText(graphics, line, Font, new Point(8, y), Color.White, Color.Black,
+                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+            y += Font.Height + 2;
+        }
     }
 
     // Ray target points: filled green when free, red when blocked; label under the box.

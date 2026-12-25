@@ -12,6 +12,8 @@ internal interface IGameTargetEnvironment
     bool TryGetWindowBounds(IntPtr window, out GameWindowBounds bounds, out int error);
     bool TrySetCursorPosition(Point point, out int error);
     bool TryGetCursorPosition(out Point point, out int error);
+    /// <summary>Whether a key is down right now, without registering it (aim lock key).</summary>
+    bool IsKeyDown(Keys key) => false;
 }
 
 internal sealed class GameTargetActions(

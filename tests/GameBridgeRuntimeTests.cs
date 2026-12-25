@@ -106,11 +106,19 @@ internal static class GameBridgeRuntimeTests
         controller.Start();
         Check(PumpUntil(() => registered.Contains(GameSelectionHotkeys.ModeToggle)),
             "Aim mode key was not registered for a focused aim-lock game");
-        SendMessage(hotkeys.Handle, WindowsInput.HotkeyMessage, (IntPtr)GameSelectionHotkeys.ModeToggle, IntPtr.Zero);
-        Check(controller.Selection.SelectionRequested && !controller.Selection.ClicksRequested,
-            "Aim mode key did not start the selection preview");
-        SendMessage(hotkeys.Handle, WindowsInput.HotkeyMessage, (IntPtr)GameSelectionHotkeys.ModeToggle, IntPtr.Zero);
-        Check(!controller.Selection.SelectionRequested, "Aim mode key did not stop the selection preview");
+        void PressMode() => SendMessage(hotkeys.Handle, WindowsInput.HotkeyMessage, (IntPtr)GameSelectionHotkeys.ModeToggle, IntPtr.Zero);
+        PressMode();
+        Check(controller.Selection.SelectionRequested && !controller.Selection.ClicksRequested &&
+              controller.Selection.AimMode == AimLockMode.Hold,
+            "Aim mode key did not start the selection preview in Hold mode");
+        PressMode();
+        Check(controller.Selection.AimMode == AimLockMode.Tap, "Aim mode key did not cycle to Tap");
+        PressMode();
+        Check(controller.Selection.AimMode == AimLockMode.Auto && controller.Selection.SelectionRequested,
+            "Aim mode key did not cycle to Auto");
+        PressMode();
+        Check(!controller.Selection.SelectionRequested && controller.Selection.AimMode == AimLockMode.Off,
+            "Aim mode key did not stop the selection preview after Auto");
         foreground = false;
         Check(PumpUntil(() => !registered.Contains(GameSelectionHotkeys.ModeToggle)),
             "Aim mode key stayed registered after focus loss");
@@ -123,13 +131,13 @@ internal static class GameBridgeRuntimeTests
             sender.Send(frame, frame.Length, new IPEndPoint(IPAddress.Loopback, controller.ActiveBridge!.Port));
             Check(PumpUntil(() => controller.ActiveBridge!.State.DrgFrame != null), "DRG frame did not arrive");
             controller.ToggleOverlay();
-            Check(PumpUntil(() => overlays.Debug.LastStatus == "Gaze offset: learning (0 of 5 hits)"),
+            Check(PumpUntil(() => overlays.Debug.LastStatus == "Gaze offset: learning (0 of 5 hits)\nAim mode: off (F18 cycles)"),
                 "DRG overlay did not show the gaze offset state");
         }
         controller.Stop();
         Check(PumpUntil(() => !registered.Contains(GameSelectionHotkeys.ModeToggle)),
             "Aim mode key stayed registered after the listener stopped");
-        Console.WriteLine("PASS: aim mode key toggles the DRG selection preview only while the game is focused");
+        Console.WriteLine("PASS: aim mode key cycles the DRG aim modes only while the game is focused");
     }
 
     private static void TestSelectionSafety()

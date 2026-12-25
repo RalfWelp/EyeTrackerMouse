@@ -31,7 +31,8 @@ internal sealed record GameBridgeState(
     DrgEvent? LastDrgEvent = null,
     long DrgEvents = 0,
     DrgHeartbeat? Heartbeat = null,
-    IReadOnlyDictionary<string, HeldVisibility>? DrgVisibility = null);
+    IReadOnlyDictionary<string, HeldVisibility>? DrgVisibility = null,
+    DrgLockStatus? DrgLock = null);
 
 internal sealed class GameBridge : IDisposable, IGameRecordingSource
 {
@@ -60,6 +61,27 @@ internal sealed class GameBridge : IDisposable, IGameRecordingSource
     }
 
     public IGameProfile Profile { get; }
+
+    /// <summary>
+    /// Sends a command to the game on the profile's return port (DRG: lock, release).
+    /// False if the profile has none or the send failed; UDP gives no delivery guarantee.
+    /// </summary>
+    public bool SendToGame(string json)
+    {
+        if (Profile.ReturnPort is not int port) return false;
+        try
+        {
+            byte[] data = System.Text.Encoding.UTF8.GetBytes(json);
+            return client.Send(data, data.Length, new IPEndPoint(IPAddress.Loopback, ReturnPortOverride ?? port)) == data.Length;
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Redirects <see cref="SendToGame"/> (tests).</summary>
+    internal int? ReturnPortOverride { get; set; }
     public int Port { get; }
     public GameBridgeState State { get { lock (gate) return state; } }
     public event Action<RecordedGameSnapshot>? SnapshotReceived;
@@ -124,6 +146,9 @@ internal sealed class GameBridge : IDisposable, IGameRecordingSource
                             break;
                         case DrgHeartbeat heartbeat:
                             lock (gate) state = state with { Heartbeat = heartbeat, LastMessageTicks = now };
+                            break;
+                        case DrgLockStatus lockStatus:
+                            lock (gate) state = state with { DrgLock = lockStatus, LastMessageTicks = now };
                             break;
                         case DrgDiagnostic:
                             lock (gate) state = state with { LastMessageTicks = now };

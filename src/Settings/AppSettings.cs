@@ -105,6 +105,9 @@ internal sealed record AppSettings
     // Aim-lock profiles (DRG): toggles the gaze selection preview in game. These profiles
     // have no target clicks, so it may share a key with them.
     public Keys GameModeKey { get; init; } = Keys.F18;
+    // Aim-lock profiles: triggers the lock in the Hold and Tap modes. Polled, not registered,
+    // so the game still sees it; may share a key with the target clicks like the mode key.
+    public Keys GameLockKey { get; init; } = Keys.F17;
     public bool UseKalman { get; init; } = true;
     public bool UseAdaptiveSmoothing { get; init; } = true;
     public bool UseVelocityDeadZone { get; init; } = true;
@@ -211,6 +214,14 @@ internal sealed record AppSettings
                      entry.Action is not ("Left-click target" or "Right-click target")))
             throw new InvalidDataException(
                 $"Key '{key}' is assigned to both Aim mode toggle and {action}. Choose different keys.");
+        if (!IsAllowedKey(GameLockKey))
+            throw new InvalidDataException("Game Bridge keys must be F1-F24, A-Z, or 0-9.");
+        if (GameLockKey == GameModeKey)
+            throw new InvalidDataException($"Key '{GameLockKey}' is assigned to both Aim lock and Aim mode toggle. Choose different keys.");
+        foreach (var (key, action) in shortcuts.Where(entry => entry.Key == GameLockKey &&
+                     entry.Action is not ("Left-click target" or "Right-click target")))
+            throw new InvalidDataException(
+                $"Key '{key}' is assigned to both Aim lock and {action}. Choose different keys.");
         for (int i = 0; i < gameKeys.Length; i++)
             for (int j = i + 1; j < shortcuts.Length; j++)
                 if (shortcuts[i].Key == shortcuts[j].Key)

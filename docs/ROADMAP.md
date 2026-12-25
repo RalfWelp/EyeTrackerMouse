@@ -618,7 +618,29 @@ begründet, nicht geraten.
 
 #### D3. Aim-Lock (Closed Loop)
 
-- [ ] Rückkanal App → Mod (`lock`, `release`, `heartbeat`; 3.5).
+Stand 2026-12-25 (Mod 0.6.0, ungetestet im Spiel): Rückkanal, Drehung in
+der Mod, Zustandsautomat und Sperren sind gebaut. Die Modus-Taste (F18)
+schaltet Aus → Halten → Tippen → Automatisch → Aus; die Lock-Taste (F17,
+abgefragt, nicht registriert) löst in Halten und Tippen aus. Halten: Lock,
+solange die Taste gedrückt ist. Tippen: Druck lockt, nächster Druck oder ein
+anderer gebundener Favorit gibt frei. Automatisch: jeder gebundene Favorit
+wird gelockt. Gibt die Mod frei (eigene Maus, Ziel weg, Lobby), wartet der
+Lock bis zum nächsten Tastendruck bzw. einem anderen Favoriten. `lock` wird
+bei jeder Aktualisierung wiederholt und ist zugleich der Heartbeat (ohne
+`lock` für 250 ms gibt die Mod frei); jede neue Lock-Generation ersetzt die
+alte. Startwerte: 360°/s, Abbremsen unter 6°, Toleranz 0,3°, Freigabe bei
+2° eigener Drehung (abklingende Summe, 0,2 s). Overlay: zweite Statuszeile
+mit Modus und Lock-Zustand. Die D0-Spike-Tasten F7/F8 sind entfernt (F8 ist
+Heimdalls Pause-Taste). Offen: als Client in Freundes-Lobbys ist
+`FSDPrivateServer` vermutlich nicht gesetzt, dann verweigert die Mod den Lock.
+Erster Spieltest (Auto-Modus): Drehgeschwindigkeit gut, Lock hält beim
+Schießen, Übersteuern aber zu leicht und die Pause nach eigener Mausbewegung
+zu lang (der Auto-Modus wartete auf einen anderen Favoriten). Geändert:
+Freigabe erst ab 5° eigener Drehung, Auto lockt denselben Gegner nach 300 ms
+wieder. Halten und Tippen noch nicht getestet.
+
+- [x] Rückkanal App → Mod (`lock`, `release`; der wiederholte `lock` ist der
+  Heartbeat; 3.5).
 - [ ] Mod führt die Drehung pro Frame aus: begrenzte Winkelgeschwindigkeit,
   weiches Abbremsen, Ende bei Toleranz; optionales Nachführen, solange die
   Lock-Taste gehalten wird (Profil-Einstellung).

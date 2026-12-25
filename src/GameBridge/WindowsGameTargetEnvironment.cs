@@ -22,8 +22,13 @@ internal sealed class WindowsGameTargetEnvironment : IGameTargetEnvironment
     public bool TryGetCursorPosition(out Point point, out int error) =>
         WindowsInput.GetCursorPosition(out point, out error);
 
+    public bool IsKeyDown(Keys key) => (GetAsyncKeyState((int)key) & 0x8000) != 0;
+
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRectangle { public int Left, Top, Right, Bottom; }

@@ -54,6 +54,7 @@
     <Compile Include="..\src\Targeting\GazeDwell.cs" Link="GazeDwell.cs" />
     <Compile Include="..\src\Targeting\DrgSelectionReplay.cs" Link="DrgSelectionReplay.cs" />
     <Compile Include="..\src\Targeting\HitOffset.cs" Link="HitOffset.cs" />
+    <Compile Include="..\src\Targeting\AimLock.cs" Link="AimLock.cs" />
     <Compile Include="..\src\GameBridge\GameSelectionHotkeys.cs" Link="GameSelectionHotkeys.cs" />
     <Compile Include="..\src\GameBridge\GameSelectionHotkeyWindow.cs" Link="GameSelectionHotkeyWindow.cs" />
     <Compile Include="..\src\GameBridge\GameTargetActions.cs" Link="GameTargetActions.cs" />

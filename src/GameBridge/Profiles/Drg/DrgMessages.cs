@@ -62,6 +62,21 @@ internal sealed record DrgHeartbeat(
     [property: JsonPropertyName("unreal"), JsonRequired] bool Unreal,
     [property: JsonPropertyName("pc")] bool? PlayerController = null);
 
+/// <summary>
+/// Aim lock status from the mod (stage D3): <c>active</c>, <c>turning</c>, <c>holding</c> or
+/// <c>released</c> (with a reason such as <c>user_mouse</c>, <c>target_lost</c>,
+/// <c>heartbeat_timeout</c> or <c>refused_public_lobby</c>) for lock generation <see cref="Lock"/>.
+/// </summary>
+internal sealed record DrgLockStatus(
+    [property: JsonPropertyName("seq"), JsonRequired] long Seq,
+    [property: JsonPropertyName("lock"), JsonRequired] long Lock,
+    [property: JsonPropertyName("state"), JsonRequired] string State,
+    [property: JsonPropertyName("target_id")] string? TargetId = null,
+    [property: JsonPropertyName("reason")] string? Reason = null,
+    [property: JsonPropertyName("err_deg")] double? ErrorDeg = null,
+    [property: JsonPropertyName("ext_deg")] double? ExternalDeg = null,
+    [property: JsonPropertyName("t_us")] long? ModTimeUs = null);
+
 /// <summary>Spike messages (drg_rot, drg_spike) the bridge accepts but does not use.</summary>
 internal sealed record DrgDiagnostic(string Kind);
 
@@ -78,6 +93,7 @@ internal static class DrgProtocol
     public const int OverlayRayEnemies = 3;
     public static readonly string[] SessionModes = ["solo", "host", "client"];
     public static readonly string[] EventTypes = ["damage", "death", "mission_start", "mission_end", "shot", "hit", "kill"];
+    public static readonly string[] LockStates = ["active", "turning", "holding", "released"];
 
     public static object Parse(string kind, JsonElement root)
     {
@@ -95,6 +111,11 @@ internal static class DrgProtocol
                 DrgHeartbeat heartbeat = root.Deserialize<DrgHeartbeat>() ?? throw new JsonException("Missing heartbeat.");
                 if (string.IsNullOrWhiteSpace(heartbeat.Mod)) throw new JsonException("Invalid heartbeat.");
                 return heartbeat;
+            case "drg_lock":
+                DrgLockStatus lockStatus = root.Deserialize<DrgLockStatus>() ?? throw new JsonException("Missing lock status.");
+                if (!LockStates.Contains(lockStatus.State) || lockStatus.Lock < 0)
+                    throw new JsonException("Invalid lock status.");
+                return lockStatus;
             case "drg_rot":
             case "drg_spike":
                 return new DrgDiagnostic(kind);

@@ -27,6 +27,7 @@ try
     GameBridgeControllerTests.Run();
     GameBridgeSelectionControllerTests.Run();
     GameBridgeSelectionControllerTests.RunHitOffset();
+    GameBridgeSelectionControllerTests.RunAimLock();
     GameTargetActionTests.Run();
     await GameProfileTests.Run(directory);
     AppSettings original = AppSettings.CreateDefault() with
@@ -117,6 +118,12 @@ try
         "aim mode key differs from the rotation keys");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { GameModeKey = original.PauseKey }),
         "aim mode key differs from Direct Cursor Control keys");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { GameLockKey = original.GameModeKey }),
+        "aim lock key differs from the aim mode key");
+    Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { GameLockKey = original.GameRotateRightKey }),
+        "aim lock key differs from the rotation keys");
+    Check(original.GameLockKey == original.GameLeftClickKey,
+        "aim lock key may share its default F17 with the target left-click, which aim-lock games do not use");
     Check(original.GameModeKey == original.GameRightClickKey,
         "aim mode key may share its default F18 with the target right-click, which aim-lock games do not use");
     Expect<InvalidDataException>(() => SettingsStore.Save(profile, original with { Version = 2 }), "version");

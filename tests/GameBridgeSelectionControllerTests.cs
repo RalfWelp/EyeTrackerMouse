@@ -131,11 +131,68 @@ internal static class GameBridgeSelectionControllerTests
         Console.WriteLine("PASS: game selection controller learns the gaze offset from DRG hits");
     }
 
+    /// <summary>The aim lock follows the mode key and the lock key and sends lock and release messages.</summary>
+    public static void RunAimLock()
+    {
+        void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+        var hotkeys = new GameSelectionHotkeys((_, _, _, _) => (true, 0), (_, _) => (true, 0));
+        var environment = new FakeEnvironment();
+        long now = 1000;
+        using var controller = new GameBridgeSelectionController(hotkeys, environment, () => null, () => now, 1000, (_, _) => true);
+        var enemy = new DrgEnemy("e1", "ENE_Spider_Grunt_C", true, true, 800, [250, 250], [230, 230, 40, 40]);
+        var frame = new DrgFrame(1, new GameWindow(0, 0, 500, 500, 1), new DrgCamera([0, 0, 0], [0, 0, 0], 90),
+            new DrgSession("solo", true), [enemy]);
+        IntPtr handle = new(1), gameWindow = new(2);
+        var sent = new List<string>();
+        GameBridgeState State() => new(DrgProtocol.ToDebugSnapshot(frame), null, now, now, 0, 1, 0, 0, null, DrgFrame: frame);
+        void Run(int ms)
+        {
+            for (int t = 0; t < ms; t += 10)
+            {
+                now += 10;
+                controller.AddGaze(new PointF(250, 250), FixationConfidence.High);
+                GameBridgeState state = State();
+                bool ready = controller.RefreshSelection(state, now, true, gameWindow, handle);
+                controller.UpdateAimLock(state, now, ready, message => { sent.Add(message); return true; });
+            }
+        }
+
+        controller.CycleAimMode(handle);
+        Run(200);
+        Check(controller.AimMode == AimLockMode.Hold && controller.Current is { Node.Id: "e1" } && sent.Count == 0,
+            "the hold mode selects the gazed enemy but does not lock without the key");
+        environment.LockKeyDown = true;
+        Run(50);
+        Check(sent.Count == 5 && sent.All(message => message.Contains("\"k\":\"lock\"") && message.Contains("\"target_id\":\"e1\"")) &&
+              controller.AimLockTarget == "e1" && controller.AimLockLabel.StartsWith("Aim mode: Hold F17 (F18 cycles) | locked e1"),
+            "holding the lock key sends the lock message on every refresh as heartbeat");
+        environment.LockKeyDown = false;
+        sent.Clear();
+        Run(10);
+        Check(sent.Count == 1 && sent[0].Contains("\"k\":\"release\"") && sent[0].Contains("key_up") && controller.AimLockTarget == null &&
+              controller.AimLockLabel.EndsWith("released: key_up"),
+            "releasing the lock key sends one release");
+        controller.SetRecording(true, handle);
+        environment.LockKeyDown = true;
+        sent.Clear();
+        Run(30);
+        Check(sent.Count == 0 && controller.AimLockTarget == null, "a passive recording blocks the aim lock");
+        controller.SetRecording(false, handle);
+        controller.CycleAimMode(handle);
+        controller.CycleAimMode(handle);
+        controller.CycleAimMode(handle);
+        Check(controller.AimMode == AimLockMode.Off && !controller.SelectionRequested && controller.AimLockLabel == "Aim mode: off (F18 cycles)",
+            "the mode key cycles Hold, Tap, Auto and off");
+        Console.WriteLine("PASS: game selection controller locks by mode and lock key and respects passive recordings");
+    }
+
     private sealed class FakeEnvironment : IGameTargetEnvironment
     {
         public IEnumerable<Rectangle> Screens => [new Rectangle(0, 0, 500, 500)];
         public IntPtr Foreground = new(2);
         public IntPtr ForegroundWindow => Foreground;
+        public bool LockKeyDown;
+        public bool IsKeyDown(Keys key) => key == Keys.F17 && LockKeyDown;
         private Point position;
         public bool TryGetWindowBounds(IntPtr window, out GameWindowBounds bounds, out int error)
         {

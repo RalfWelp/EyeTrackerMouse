@@ -6,12 +6,12 @@ technical design are in section 3 of [docs/ROADMAP.md](../../docs/ROADMAP.md).
 
 ## Status
 
-Stages D1 and D2 (version 0.5.3, passive bridge with visibility rays). The mod sends to Heimdall over UDP
+Stages D1 to D3 (version 0.6.0: passive bridge with visibility rays, aim lock). The mod sends to Heimdall over UDP
 localhost (port 47322):
 
 ```jsonc
 // every 500 ms; unreal: Unreal initialized, pc: local PlayerController found
-{"k":"drg_heartbeat","v":1,"seq":42,"mod":"0.5.3","unreal":true,"pc":true}
+{"k":"drg_heartbeat","v":1,"seq":42,"mod":"0.6.0","unreal":true,"pc":true}
 // about 60 Hz: game window client area, viewport, camera, session and the
 // hostile, living pawns in front of the camera (at most 64 nearest, 150 m).
 // aim and rect are virtual-screen pixels (window client origin + projection).
@@ -38,32 +38,49 @@ localhost (port 47322):
 // shot: the clip of one of the local player's weapons dropped since the last
 // frame (one event per shot for single-shot weapons, per frame for sprays)
 {"k":"drg_event","v":1,"seq":49,"t_us":600869677962,"type":"shot","weapon":"WPN_Pistol_A_C","used":1,"clip":8,"ammo":96}
-// every frame while a local PlayerController exists (aim-path spike)
-{"k":"drg_rot","v":1,"seq":43,"t_us":600869677962,"dt":0.00694,"pitch":-3.1,"yaw":83.68}
-// on F7 / F8 (spike rotations)
-{"k":"drg_spike","v":1,"seq":44,"t_us":600869677962,"event":"step","from_yaw":83.68,"to_yaw":93.68}
+// aim lock status, about 30 Hz while locked and once when it ends; lock is the
+// generation from Heimdall, err_deg the remaining angle to the target, ext_deg
+// the decaying sum of the player's own rotation (released above override_deg)
+{"k":"drg_lock","v":1,"seq":50,"t_us":600869677962,"lock":1766700000001,"state":"holding","target_id":"e_1f2a3b4c","err_deg":0.12,"ext_deg":0.00}
+{"k":"drg_lock","v":1,"seq":51,"t_us":600869677962,"lock":1766700000001,"state":"released","target_id":"e_1f2a3b4c","err_deg":0.00,"ext_deg":2.40,"reason":"user_mouse"}
 ```
+
+Heimdall sends to the mod on port **47323** (stage D3). `lock` is repeated on
+every refresh (10–25 ms) while Heimdall wants the lock and is also the
+heartbeat; without it for 250 ms the mod releases. A new `lock` generation
+replaces the current lock; generations the mod ended stay ended.
+
+```jsonc
+{"k":"lock","v":1,"lock":1766700000001,"target_id":"e_1f2a3b4c","max_deg_s":360,"ease_deg":6,"tol_deg":0.3,"override_deg":2,"follow":true}
+{"k":"release","v":1,"lock":1766700000001,"reason":"key_up"}
+```
+
+While locked, the mod turns the control rotation towards the enemy's box
+centre every engine tick (at most `max_deg_s`, easing within `ease_deg`) and
+keeps following it. It releases on its own when the target is gone
+(`target_lost`), on own mouse movement (`user_mouse`), without heartbeat
+(`heartbeat_timeout`) or on a level change, and refuses locks outside solo and
+private lobbies (`refused_public_lobby`).
 
 `t_us` is QueryPerformanceCounter time in microseconds, the same clock the
 test tools use.
 
-Spike hotkeys (in game): **F7** turns the view 10° right in one step, **F8**
-turns it 45° right at most 180°/s, easing out near the target.
+The D0 spike hotkeys (F7/F8) and the `drg_rot` stream were removed in 0.6.0:
+F8 is also Heimdall's pause key. `tools/aim-spike.ps1` needs mod 0.5.x.
 
 Heimdall's Deep Rock Galactic profile receives these messages, shows the
 enemies in its debug overlay (green with, gray without line of sight), draws
 the ray points of the 3 nearest enemies (green free, red blocked) with a label,
 and records frames and events.
 
-Planned next: the return channel `lock` / `release` / `heartbeat` on port
-47323. The verified DRG class names are in section 3.7 of the roadmap.
+The verified DRG class names are in section 3.7 of the roadmap.
 
 ## Layout
 
 | Path | Content |
 |---|---|
 | `CMakeLists.txt` | Workspace: RE-UE4SS plus the mod |
-| `src/` | Mod source: `dllmain.cpp` (heartbeat, hooks, spike), `FrameSource.hpp` (`drg_frame`, `drg_event`), `Reflect.hpp` (UFunction calls by name) |
+| `src/` | Mod source: `dllmain.cpp` (heartbeat, hooks), `FrameSource.hpp` (`drg_frame`, `drg_event`), `AimLock.hpp` (`lock`/`release`, `drg_lock`), `Reflect.hpp` (UFunction calls by name) |
 | `build.ps1` | Build and optional install into the game |
 | `tools/listen-heartbeat.ps1` | Test receiver for the heartbeat |
 | `tools/aim-spike.ps1` | Aim-path spike: SendInput vs. mod rotation, measured on `drg_rot` |

@@ -116,6 +116,7 @@ internal sealed class GameBridgeController : IDisposable
             throw new InvalidOperationException($"The {profile.DisplayName} profile has no game listener yet.");
         bridge = createBridge(profile);
         Selection.ResetGazeOffset();
+        Selection.ResetAimLock();
         bridge.DrgEventReceived += Selection.AddDrgEvent;
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -147,6 +148,16 @@ internal sealed class GameBridgeController : IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
         if (bridge == null) throw new InvalidOperationException("Start the game listener before showing the overlay.");
         OverlayRequested = !OverlayRequested;
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Aim-lock profiles: Off → Hold → Tap → Auto → Off; the preview runs in every mode but Off.</summary>
+    public void CycleAimMode()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (bridge == null) throw new InvalidOperationException("Start the game listener before selecting targets.");
+        if (SupportsClicks) throw new InvalidOperationException($"{bridge.Profile.DisplayName} has no aim lock.");
+        Selection.CycleAimMode();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 

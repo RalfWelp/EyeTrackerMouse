@@ -45,7 +45,7 @@ internal sealed record GameBridgeDisplayState(
                 $"Invalid: {current.InvalidMessages}{overlayStatus}";
             error = current.Error == null ? "" : $"Receiver / message error: {current.Error}";
             selectionStatus = selection.Error ?? (aimLock && !selection.SelectionRequested
-                    ? $"{profile.DisplayName}: gaze selection previews the candidate by view angle; aim lock is planned." :
+                    ? $"{profile.DisplayName}: {controller.Settings.GameModeKey} cycles the aim modes Hold, Tap and Auto ({controller.Settings.GameLockKey} locks in Hold and Tap)." :
                 !selection.SelectionRequested ? "Gaze selection overlay off." :
                 !runtime.SelectionReady ? "Gaze selection: waiting for focused game and fresh snapshot." :
                 current.Snapshot?.Aim is GameAim { IsSupported: false } unsupported
@@ -54,7 +54,7 @@ internal sealed record GameBridgeDisplayState(
                     ? "No valid visible card target or play zone is available." :
                 selection.Current is SelectedCandidate selected
                     ? $"Gaze selection: {selected.Node.Id} ({controller.Settings.GameRotateLeftKey}/{controller.Settings.GameRotateRightKey}; " +
-                        (aimLock ? "preview, no target clicks)." : selection.ClicksRequested ? $"{controller.Settings.GameLeftClickKey} left / {controller.Settings.GameRightClickKey} right)." : "target clicks disabled).")
+                        (aimLock ? $"no target clicks). {selection.AimLockLabel}." : selection.ClicksRequested ? $"{controller.Settings.GameLeftClickKey} left / {controller.Settings.GameRightClickKey} right)." : "target clicks disabled).")
                     : "Gaze selection: waiting for a stable, valid gaze.");
             if (current.DrgFrame is DrgFrame frame)
             {

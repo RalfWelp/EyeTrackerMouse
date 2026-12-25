@@ -117,6 +117,10 @@
                             <TextBlock Text="Aim mode on/off (DRG)" Style="{StaticResource SettingLabel}"/>
                             <ComboBox x:Name="GameModeKey" AutomationProperties.Name="Game Bridge aim mode key" Style="{DynamicResource DarkCombo}"/>
                         </StackPanel>
+                        <StackPanel Style="{StaticResource SettingField}">
+                            <TextBlock Text="Aim lock (DRG)" Style="{StaticResource SettingLabel}"/>
+                            <ComboBox x:Name="GameLockKey" AutomationProperties.Name="Game Bridge aim lock key" Style="{DynamicResource DarkCombo}"/>
+                        </StackPanel>
                     </WrapPanel>
                 </StackPanel>
             </Border>

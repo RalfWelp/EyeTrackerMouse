@@ -17,6 +17,9 @@ internal sealed class GameBridgeSelectionController : IDisposable
     // DRG events arrive on the bridge's thread and are applied on the UI thread with the gaze.
     private readonly ConcurrentQueue<RecordedDrgEvent> drgEvents = new();
     private readonly HitOffset hitOffset;
+    private readonly AimLock aimLock = new();
+    private AimLockMode aimMode = AimLockMode.Off;
+    private DrgLockStatus? lastLockStatus;
     private readonly TimedMouseClick timedClick;
     private readonly GameTargetActions targetActions;
     private AppSettings settings = AppSettings.CreateDefault();
@@ -53,6 +56,70 @@ internal sealed class GameBridgeSelectionController : IDisposable
     /// <summary>Running gaze offset from player hits (DRG), or null before enough hits.</summary>
     public (double X, double Y)? GazeOffset => hitOffset.Offset;
     public int GazeOffsetHits => hitOffset.Count;
+    /// <summary>The aim lock mode in effect: Off while the selection is off.</summary>
+    public AimLockMode AimMode => SelectionRequested ? aimMode : AimLockMode.Off;
+    public string? AimLockTarget => aimLock.Target;
+
+    /// <summary>Mode and lock state for status lines.</summary>
+    public string AimLockLabel
+    {
+        get
+        {
+            string mode = AimMode switch
+            {
+                AimLockMode.Hold => $"Hold {settings.GameLockKey}",
+                AimLockMode.Tap => $"Tap {settings.GameLockKey}",
+                AimLockMode.Auto => "Auto",
+                _ => SelectionRequested ? "preview only" : "off"
+            };
+            string state = AimMode == AimLockMode.Off ? "" : aimLock.Target is string target
+                ? $"locked {target}" + (lastLockStatus is { State: "turning" or "holding" } status && status.Lock == aimLock.Generation
+                    ? FormattableString.Invariant($" ({status.State}, {status.ErrorDeg ?? 0:0.0}°)") : "")
+                : aimLock.LastRelease is string reason ? $"released: {reason}" : "ready";
+            return $"Aim mode: {mode} ({settings.GameModeKey} cycles)" + (state.Length == 0 ? "" : $" | {state}");
+        }
+    }
+
+    /// <summary>Off → Hold → Tap → Auto → Off; turns the selection preview on and off with it.</summary>
+    public void CycleAimMode() => CycleAimMode(currentHandle);
+
+    public void CycleAimMode(IntPtr handle)
+    {
+        aimMode = AimMode switch
+        {
+            AimLockMode.Off => AimLockMode.Hold,
+            AimLockMode.Hold => AimLockMode.Tap,
+            AimLockMode.Tap => AimLockMode.Auto,
+            _ => AimLockMode.Off
+        };
+        if ((aimMode != AimLockMode.Off) != SelectionRequested) ToggleSelection(handle);
+    }
+
+    public void ResetAimLock()
+    {
+        aimLock.Reset();
+        lastLockStatus = null;
+    }
+
+    /// <summary>
+    /// Runs the aim lock after <see cref="RefreshSelection"/> (aim-lock profiles) and sends its
+    /// commands: the lock message on every refresh while locked (heartbeat), a release once.
+    /// </summary>
+    public void UpdateAimLock(GameBridgeState state, long now, bool selectionReady, Func<string, bool> send)
+    {
+        lastLockStatus = state.DrgLock;
+        GameNode[] candidates = state.Snapshot?.Nodes.Where(node => node.Enabled).ToArray() ?? [];
+        bool fresh = state.LastSnapshotTicks != 0 && (now - state.LastSnapshotTicks) / (double)frequency <= AimLockFrameAgeSeconds;
+        AimLockCommand command = aimLock.Update(new AimLockInput(
+            AimMode, selectionReady && fresh && !Recording, selectionReady && environment.IsKeyDown(settings.GameLockKey),
+            selectionReady ? selection.Current?.Node.Id : null,
+            id => candidates.Any(node => node.Id == id), state.DrgLock, now / (double)frequency));
+        if (command.Release is string reason) send(AimLock.ReleaseMessage(command.Generation, reason));
+        if (command.Lock is string target) send(AimLock.LockMessage(target, command.Generation));
+    }
+
+    /// <summary>Older frames end the lock (3.6: about 150 ms).</summary>
+    public const double AimLockFrameAgeSeconds = 0.15;
     /// <summary>The offset for status lines: the value, or how many hits are still missing.</summary>
     public string GazeOffsetLabel => hitOffset.Offset is (double x, double y)
         ? FormattableString.Invariant($"Gaze offset from hits: {x:0} / {y:0} px ({hitOffset.Count} hits)")

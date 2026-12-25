@@ -8,6 +8,7 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -142,6 +143,57 @@ namespace DrgGaze
             return m_last_frame_bytes;
         }
 
+        // Aim lock (stage D3) only solo or in a private lobby; public lobbies are refused.
+        // From the last frame's session; false until a frame was built.
+        [[nodiscard]] auto lock_allowed() const -> bool
+        {
+            return m_lock_allowed;
+        }
+
+        // Camera location and the aim point (box centre) of a tracked, hostile, living enemy
+        // by its frame id ("e_<hex address>"). The address is only looked up, never
+        // dereferenced unless it is a pawn we still hold.
+        auto locate(UObject* controller, const std::string& id, Vec3& cam_pos, Vec3& target) -> bool
+        {
+            if (!controller || id.size() < 3 || id.rfind("e_", 0) != 0)
+            {
+                return false;
+            }
+            uintptr_t address = 0;
+            const char* end = id.data() + id.size();
+            auto [ptr, ec] = std::from_chars(id.data() + 2, end, address, 16);
+            if (ec != std::errc{} || ptr != end)
+            {
+                return false;
+            }
+            auto* pawn = reinterpret_cast<UObject*>(address);
+            auto held = m_pawns.find(pawn);
+            auto t = m_tracked.find(pawn);
+            if (held == m_pawns.end() || !held->second.valid() || t == m_tracked.end() || !t->second.hostile || !t->second.alive)
+            {
+                return false;
+            }
+            UObject* camera = nullptr;
+            if (auto* p = controller->GetValuePtrByPropertyNameInChain<UObject*>(STR("PlayerCameraManager")))
+            {
+                camera = *p;
+            }
+            if (!camera)
+            {
+                return false;
+            }
+            Call location(camera, m_functions.get(camera, STR("GetCameraLocation")));
+            if (!location.invoke() || !location.result(cam_pos))
+            {
+                return false;
+            }
+            Call bounds(pawn, m_functions.get(pawn, STR("GetActorBounds")));
+            bounds.set(STR("bOnlyCollidingComponents"), true);
+            Vec3 extent{};
+            return bounds.invoke() && bounds.get(STR("Origin"), target) && bounds.get(STR("BoxExtent"), extent) &&
+                   finite(target.X) && finite(target.Y) && finite(target.Z);
+        }
+
       private:
         struct Tracked
         {
@@ -181,6 +233,7 @@ namespace DrgGaze
         std::string m_last_map{};
         bool m_last_in_mission{false};
         size_t m_last_frame_bytes{0};
+        bool m_lock_allowed{false};
 
         // Pawns and weapons appear and disappear constantly; a periodic scan adds new
         // ones, EndPlay and prune() remove destroyed ones.
@@ -498,6 +551,7 @@ namespace DrgGaze
                 role = *p;
             }
             const char* mode = solo ? "solo" : role == 3 ? "host" : "client";
+            m_lock_allowed = solo || private_server;
             std::string map = map_name(controller);
             in_mission = map.find("SpaceRig") == std::string::npos && map.find("StartingScreen") == std::string::npos &&
                          map.find("Lobby") == std::string::npos;

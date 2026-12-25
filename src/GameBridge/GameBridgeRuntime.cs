@@ -65,7 +65,7 @@ internal sealed class GameBridgeRuntime : IDisposable
         {
             if (controller.ActiveBridge != null && !controller.SupportsClicks && !selection.ClickInProgress)
             {
-                controller.ToggleSelection();
+                controller.CycleAimMode();
                 Refresh();
             }
             return;
@@ -114,6 +114,8 @@ internal sealed class GameBridgeRuntime : IDisposable
         long now = bridgeStatus.NowTicks;
         GameBridgeState current = bridgeStatus.State;
         bool selectionReady = selection.RefreshSelection(current, now, foreground, gameWindow, hotkeyHandle);
+        if (!controller.SupportsClicks && controller.ActiveBridge is GameBridge activeBridge)
+            selection.UpdateAimLock(current, now, selectionReady, activeBridge.SendToGame);
         if (bridgeStatus.ShowOverlay)
         {
             overlay ??= overlayFactory.CreateDebugOverlay();
@@ -122,7 +124,8 @@ internal sealed class GameBridgeRuntime : IDisposable
             {
                 overlay.UpdateSnapshot(current.Snapshot!, bridgeStatus.RecentClick, null,
                     current.DrgFrame is DrgFrame drgFrame ? DrgProtocol.ToOverlayProbes(drgFrame, current.DrgVisibility) : null,
-                    current.LastSnapshotTicks, current.DrgFrame != null ? selection.GazeOffsetLabel : null);
+                    current.LastSnapshotTicks,
+                    current.DrgFrame != null ? $"{selection.GazeOffsetLabel}\n{selection.AimLockLabel}" : null);
                 drawnSnapshotTicks = current.LastSnapshotTicks;
                 nextDebugOverlayUpdate = now + Stopwatch.Frequency / 10;
             }

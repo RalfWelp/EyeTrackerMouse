@@ -159,8 +159,10 @@ internal static class GameProfileTests
               ParseDrg("""{"k":"drg_heartbeat","v":1,"seq":1,"mod":"0.3.0","unreal":true,"pc":true}""")
                   is DrgHeartbeat { Mod: "0.3.0", Unreal: true, PlayerController: true } &&
               ParseDrg("""{"k":"drg_rot","seq":2,"pitch":1,"yaw":2}""") is DrgDiagnostic { Kind: "drg_rot" } &&
-              ParseDrg("""{"k":"drg_spike","seq":3,"event":"step"}""") is DrgDiagnostic,
-            "Deep Rock Galactic events, heartbeats and spike messages parse");
+              ParseDrg("""{"k":"drg_spike","seq":3,"event":"step"}""") is DrgDiagnostic &&
+              ParseDrg("""{"k":"drg_lock","v":1,"seq":4,"t_us":9,"lock":12,"state":"released","target_id":"e_1a","err_deg":0.00,"ext_deg":2.40,"reason":"user_mouse"}""")
+                  is DrgLockStatus { Lock: 12, State: "released", TargetId: "e_1a", Reason: "user_mouse", ExternalDeg: 2.4 },
+            "Deep Rock Galactic events, heartbeats, lock status and spike messages parse");
         foreach ((string name, string json) in new[]
         {
             ("unknown kind", """{"k":"ui","screen":"x"}"""),
@@ -175,6 +177,8 @@ internal static class GameProfileTests
             ("shot without weapon", """{"k":"drg_event","seq":1,"type":"shot","used":1}"""),
             ("shot without ammo used", """{"k":"drg_event","seq":1,"type":"shot","weapon":"WPN_Pistol_A_C","used":0}"""),
             ("heartbeat without mod", """{"k":"drg_heartbeat","seq":1,"mod":" ","unreal":true}"""),
+            ("unknown lock state", """{"k":"drg_lock","seq":1,"lock":1,"state":"spinning"}"""),
+            ("lock status without generation", """{"k":"drg_lock","seq":1,"state":"active"}"""),
         })
             Expect<JsonException>(() => ParseDrg(json), $"Deep Rock Galactic parser rejects {name}");
         string manyEnemies = Frame.Replace(
@@ -445,6 +449,73 @@ internal static class GameProfileTests
         Check(hits.Count == 0 && hits.Offset == null && !hits.Damage(500, 100, 100), "reset forgets hits, shots and gaze");
         Expect<ArgumentOutOfRangeException>(() => new HitOffset(1000, hits: 2, minHits: 3),
             "the minimum hits cannot exceed the hits kept");
+
+        // Aim lock state machine.
+        var present = new HashSet<string> { "a", "b" };
+        double clock = 0;
+        AimLockCommand Step(AimLock aim, AimLockMode mode, bool key, string? favourite, bool allowed = true,
+            DrgLockStatus? feedback = null) =>
+            aim.Update(new AimLockInput(mode, allowed, key, favourite, present.Contains, feedback, clock += 0.01));
+        var holdLock = new AimLock();
+        long start = holdLock.Generation;
+        Check(Step(holdLock, AimLockMode.Hold, false, "a").Lock == null, "holdLock does not lock without the key");
+        Check(Step(holdLock, AimLockMode.Hold, true, null).Lock == null && Step(holdLock, AimLockMode.Hold, true, "a") is { Lock: "a" } held &&
+              held.Generation == start + 1,
+            "holdLock locks the favourite as soon as there is one while the key is down");
+        Check(Step(holdLock, AimLockMode.Hold, true, "b").Lock == "a", "holdLock keeps its target while the key stays down");
+        Check(Step(holdLock, AimLockMode.Hold, false, "b") is { Lock: null, Release: "key_up" }, "releasing the key releases the lock");
+        Step(holdLock, AimLockMode.Hold, true, "a");
+        var userMouse = new DrgLockStatus(1, holdLock.Generation, "released", "a", "user_mouse");
+        Check(Step(holdLock, AimLockMode.Hold, true, "a", feedback: userMouse) is { Lock: null, Release: null } &&
+              holdLock.LastRelease == "user_mouse" && Step(holdLock, AimLockMode.Hold, true, "a", feedback: userMouse).Lock == null,
+            "a release by the mod holds while the key stays down, so the lock does not fight the player");
+        Step(holdLock, AimLockMode.Hold, false, "a");
+        Check(Step(holdLock, AimLockMode.Hold, true, "a").Lock == "a", "pressing the key again locks again");
+        Check(Step(holdLock, AimLockMode.Hold, true, "a", allowed: false) is { Lock: null, Release: "blocked" },
+            "a blocked lock (focus, stale data, recording) is released");
+        present.Remove("a");
+        Step(holdLock, AimLockMode.Hold, true, "b", allowed: true);
+        Check(holdLock.Target == "b", "after a block, a held key locks the current favourite again");
+        present.Add("a");
+
+        var tapLock = new AimLock();
+        Check(Step(tapLock, AimLockMode.Tap, true, "a").Lock == "a" && Step(tapLock, AimLockMode.Tap, false, "a").Lock == "a",
+            "a tapLock locks the favourite and the lock outlasts the key");
+        Check(Step(tapLock, AimLockMode.Tap, true, "a") is { Lock: null, Release: "key" }, "the next tapLock releases");
+        Step(tapLock, AimLockMode.Tap, false, "a");
+        Step(tapLock, AimLockMode.Tap, true, "a");
+        Check(Step(tapLock, AimLockMode.Tap, false, "b") is { Lock: null, Release: "gaze_left" },
+            "a tapLock lock ends when the gaze binds another enemy");
+        Step(tapLock, AimLockMode.Tap, true, "a");
+        present.Remove("a");
+        Check(Step(tapLock, AimLockMode.Tap, false, "a") is { Release: "target_lost" }, "a lost target releases the lock");
+        present.Add("a");
+
+        var autoLock = new AimLock();
+        Check(Step(autoLock, AimLockMode.Auto, false, "a").Lock == "a", "autoLock locks the bound favourite without a key");
+        long first = autoLock.Generation;
+        Check(Step(autoLock, AimLockMode.Auto, false, "b") is { Lock: "b", Release: null } switched && switched.Generation == first + 1,
+            "autoLock follows a new favourite with a new lock generation");
+        Check(Step(autoLock, AimLockMode.Auto, false, null) is { Lock: null, Release: "gaze_left" }, "autoLock releases without a favourite");
+        Step(autoLock, AimLockMode.Auto, false, "a");
+        var refused = new DrgLockStatus(2, autoLock.Generation, "released", "a", "refused_public_lobby");
+        Check(Step(autoLock, AimLockMode.Auto, false, "a", feedback: refused).Lock == null &&
+              Step(autoLock, AimLockMode.Auto, false, "a").Lock == null && Step(autoLock, AimLockMode.Auto, false, "b").Lock == "b",
+            "after a release by the mod, auto pauses unless the favourite changes");
+        Step(autoLock, AimLockMode.Auto, false, "a");
+        var moved = new DrgLockStatus(3, autoLock.Generation, "released", "a", "user_mouse");
+        Step(autoLock, AimLockMode.Auto, false, "a", feedback: moved);
+        clock += AimLock.AutoRelockSeconds - 0.05;
+        Check(Step(autoLock, AimLockMode.Auto, false, "a").Lock == null, "auto does not relock the same enemy during the pause");
+        clock += 0.05;
+        Check(Step(autoLock, AimLockMode.Auto, false, "a").Lock == "a", "auto relocks the same enemy after the short pause");
+        Check(Step(autoLock, AimLockMode.Hold, false, "b") is { Lock: null, Release: "mode_change" }, "changing the mode releases the lock");
+        Check(Step(autoLock, AimLockMode.Off, true, "b").Lock == null, "mode off never locks");
+        Check(AimLock.LockMessage("e_1", 7) == """{"k":"lock","v":1,"lock":7,"target_id":"e_1","max_deg_s":360,"ease_deg":6,"tol_deg":0.3,"override_deg":5,"follow":true}""" &&
+              AimLock.ReleaseMessage(7, "key_up") == """{"k":"release","v":1,"lock":7,"reason":"key_up"}""",
+            "lock and release messages match the mod protocol");
+        Check(new AimLock().Generation > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 60_000,
+            "lock generations start at the current time, above those of an earlier Heimdall run");
 
         // The DRG debug snapshot carries the view: 90° over 1920 px, viewport centre (-960, 540).
         AngularTargets drgAngles = DrgProtocol.ToDebugSnapshot(parsed).Angular!;
