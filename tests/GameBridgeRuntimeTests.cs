@@ -171,8 +171,13 @@ internal static class GameBridgeRuntimeTests
         public GameSnapshot? LastSnapshot { get; private set; }
         public void Show() => Visible = true;
         public void Hide() => Visible = false;
-        public void UpdateSnapshot(GameSnapshot snapshot, GameClick? click, SelectedCandidate? selection = null) =>
+        public IReadOnlyList<OverlayProbe>? LastProbes { get; private set; }
+        public void UpdateSnapshot(GameSnapshot snapshot, GameClick? click, SelectedCandidate? selection = null,
+            IReadOnlyList<OverlayProbe>? probes = null)
+        {
             LastSnapshot = snapshot;
+            LastProbes = probes;
+        }
         public void Dispose() => Disposed = true;
     }
 

@@ -461,9 +461,29 @@ aufzeichnen; das Spiel wird nicht beeinflusst.
   überbrückt kurze Unterbrechungen durch Bewegung (Haltezeit, Startwert
   etwa 150–250 ms, aus Aufnahmen abstimmen). Gegenprobe über Screenshots
   mit Overlay.
+  Stand 2026-12-25, Mod 0.5.0: fünf eigene `LineTraceSingle`-Strahlen
+  (Visibility-Kanal, eigener Zwerg und Waffen ignoriert) für die 8 nächsten
+  Gegner im Bild; Frame-Felder `vis`, `rays`, `block`, `block_m`, `los_ue`
+  (Engine-Ergebnis zum Vergleich), `ray_us`. Das Debug-Overlay zeichnet die
+  Zielpunkte der 3 nächsten Gegner grün (frei) oder rot (blockiert) mit
+  Textzeile. Screenshot-Prüfung: Praetorian hinter einem Geländerücken
+  unten rot, sonst grün (`vis 0.6`); Gegner nur durch eine Tunnelöffnung
+  sichtbar: genau der sichtbare Punkt grün (`vis 0.2`), während
+  `LineOfSightTo` „nein“ meldet; Gegner hinter Fels alle Punkte rot.
+  Messlauf 120 s: Strahlen kosten im Mittel 171 µs, höchstens 672 µs je
+  Frame (etwa 1 % bzw. 4 % eines 60-Hz-Frames); Hindernis fast immer
+  Gelände (`DeepCSGSection:DeepMesh`, 21 358 von 21 485 Frames), selten
+  Pflanzen, Geröll und Mineralbrocken, nie eigene Waffe oder Arme. Anteil
+  mit Sichtlinie Strahlen gegenüber Engine: Swarmer 30 % / 13 %, Grunt
+  22 % / 20 %, Hoarder 65 % / 50 %, Spitter 19 % / 5 %. Die 2 % aus D1 waren
+  also echte Verdeckung durch Gelände, keine Fehlmessung. Offen: Haltezeit
+  in Heimdall; die Punkte am Rand zu großer Rahmen landen neben dem Körper
+  (engere Rahmen, nächste Aufgabe). Nachladen erzeugt kein `shot`-Event
+  (Pistole: Magazin 0, danach 15, kein Event dazwischen).
 - [ ] Engere Rahmen für nahe Gegner (D1: etwa 1,5- bis 2-fach zu groß):
   größere Seite statt Diagonale der Weltbox oder Mesh-Bounds.
-- [ ] Verzögerung des Overlays beim Drehen messen (Heimdall-Timer 25 ms
+- [ ] Verzögerung des Overlays beim Drehen messen (Hinweis: Heimdall
+  zeichnet das Debug-Overlay nur alle 100 ms neu, `GameBridgeRuntime`; Timer 25 ms
   plus Übertragung) und bewerten, ob sie die Zielwahl stört.
 - [ ] Kandidatenauswahl in **Winkeln statt Pixeln**: Blickstrahl aus
   Blickpunkt, Viewport und FOV berechnen; Winkelabstand zu jedem

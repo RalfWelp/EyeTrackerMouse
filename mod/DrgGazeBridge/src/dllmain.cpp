@@ -43,7 +43,7 @@ using namespace RC::Unreal;
 
 namespace
 {
-    constexpr const char* kModVersion = "0.4.1";
+    constexpr const char* kModVersion = "0.5.0";
     constexpr const char* kHost = "127.0.0.1";
     constexpr uint16_t kAppPort = 47322;
     constexpr auto kHeartbeatInterval = std::chrono::milliseconds(500);
@@ -293,7 +293,7 @@ class DrgGazeBridge : public CppUserModBase
     DrgGazeBridge() : CppUserModBase()
     {
         ModName = STR("DrgGazeBridge");
-        ModVersion = STR("0.4.1");
+        ModVersion = STR("0.5.0");
         ModDescription = STR("Project Heimdall gaze bridge for Deep Rock Galactic");
         ModAuthors = STR("Ralf Welp");
 

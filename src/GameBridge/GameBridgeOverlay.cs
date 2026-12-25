@@ -14,6 +14,8 @@ internal sealed class GameBridgeOverlay : Form, IGameBridgeOverlay
     private GameSnapshot? snapshot;
     private GameClick? click;
     private SelectedCandidate? selection;
+    private IReadOnlyList<OverlayProbe> probes = [];
+    private const float ProbeRadius = 4;
 
     public GameBridgeOverlay()
     {
@@ -42,8 +44,10 @@ internal sealed class GameBridgeOverlay : Form, IGameBridgeOverlay
         }
     }
 
-    public void UpdateSnapshot(GameSnapshot next, GameClick? lastClick, SelectedCandidate? selected = null)
+    public void UpdateSnapshot(GameSnapshot next, GameClick? lastClick, SelectedCandidate? selected = null,
+        IReadOnlyList<OverlayProbe>? nextProbes = null)
     {
+        probes = nextProbes ?? [];
         Rectangle bounds = SystemInformation.VirtualScreen;
         if (Bounds != bounds) Bounds = bounds;
         snapshot = next;
@@ -84,6 +88,7 @@ internal sealed class GameBridgeOverlay : Form, IGameBridgeOverlay
                     TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             }
         }
+        if (probes.Count > 0) DrawProbes(e.Graphics);
         if (selection is SelectedCandidate selected)
         {
             RectangleF rectangle = ToOverlayRectangle(selected.Node.Rect, Bounds.Location);
@@ -98,6 +103,32 @@ internal sealed class GameBridgeOverlay : Form, IGameBridgeOverlay
                     Font, location, Color.OrangeRed, Color.Black,
                     TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             }
+        }
+    }
+
+    // Ray target points: filled green when free, red when blocked; label under the box.
+    private void DrawProbes(Graphics graphics)
+    {
+        using var freeBrush = new SolidBrush(Color.Lime);
+        using var blockedBrush = new SolidBrush(Color.Red);
+        using var outline = new Pen(Color.Black, 1);
+        foreach (OverlayProbe probe in probes)
+        {
+            foreach (OverlayProbePoint point in probe.Points)
+            {
+                float x = (float)(point.X - Bounds.X), y = (float)(point.Y - Bounds.Y);
+                if (!float.IsFinite(x) || !float.IsFinite(y)) continue;
+                var dot = new RectangleF(x - ProbeRadius, y - ProbeRadius, 2 * ProbeRadius, 2 * ProbeRadius);
+                graphics.FillEllipse(point.Free ? freeBrush : blockedBrush, dot);
+                graphics.DrawEllipse(outline, dot);
+            }
+            RectangleF box = ToOverlayRectangle(probe.Rect, Bounds.Location);
+            if (!float.IsFinite(box.Left) || !float.IsFinite(box.Bottom)) continue;
+            var location = new Point(
+                (int)Math.Clamp(box.Left, 0, Math.Max(0, ClientSize.Width - 1)),
+                (int)Math.Clamp(box.Bottom + 2, 0, Math.Max(0, ClientSize.Height - 16)));
+            TextRenderer.DrawText(graphics, probe.Label, Font, location, Color.White, Color.Black,
+                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
         }
     }
 }

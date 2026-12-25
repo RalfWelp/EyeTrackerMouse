@@ -1171,6 +1171,21 @@ try
                     [new PaintEventArgs(selectionGraphics, new Rectangle(0, 0, selectionImage.Width, selectionImage.Height))]);
                 Check(selectionImage.GetPixel(20, 70).ToArgb() == Color.OrangeRed.ToArgb(),
                     "selection adds a distinct highlight to the bridge overlay");
+                gameOverlay.UpdateSnapshot(snapshot, null, null,
+                [
+                    new OverlayProbe([desktop.Left + 95, desktop.Top + 5, 30, 30],
+                    [
+                        new OverlayProbePoint(desktop.Left + 100, desktop.Top + 20, true),
+                        new OverlayProbePoint(desktop.Left + 115, desktop.Top + 20, false),
+                    ], "vis 0.5"),
+                ]);
+                using var probeImage = new Bitmap(140, 120);
+                using var probeGraphics = Graphics.FromImage(probeImage);
+                typeof(GameBridgeOverlay).GetMethod("OnPaint", flags)!.Invoke(gameOverlay,
+                    [new PaintEventArgs(probeGraphics, new Rectangle(0, 0, probeImage.Width, probeImage.Height))]);
+                Check(probeImage.GetPixel(100, 20).ToArgb() == Color.Lime.ToArgb() &&
+                      probeImage.GetPixel(115, 20).ToArgb() == Color.Red.ToArgb(),
+                    "bridge overlay draws free ray points green and blocked ones red");
             }
 
             using (var selectionOverlay = new SelectionOverlay())

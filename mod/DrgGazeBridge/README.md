@@ -6,22 +6,30 @@ technical design are in section 3 of [docs/ROADMAP.md](../../docs/ROADMAP.md).
 
 ## Status
 
-Stage D1 (version 0.4.1, passive bridge). The mod sends to Heimdall over UDP
+Stages D1 and D2 (version 0.5.0, passive bridge with visibility rays). The mod sends to Heimdall over UDP
 localhost (port 47322):
 
 ```jsonc
 // every 500 ms; unreal: Unreal initialized, pc: local PlayerController found
-{"k":"drg_heartbeat","v":1,"seq":42,"mod":"0.4.1","unreal":true,"pc":true}
+{"k":"drg_heartbeat","v":1,"seq":42,"mod":"0.5.0","unreal":true,"pc":true}
 // about 60 Hz: game window client area, viewport, camera, session and the
 // hostile, living pawns in front of the camera (at most 64 nearest, 150 m).
 // aim and rect are virtual-screen pixels (window client origin + projection).
-{"k":"drg_frame","v":1,"seq":45,"t_us":600869677962,
+// The 8 nearest on-screen enemies also get five visibility rays from the camera
+// (centre, top, bottom, left, right of the box; own dwarf and weapons ignored):
+// vis is the free share, rays [x, y, free] the target points on screen, block /
+// block_m the nearest blocker ("ActorClass:Component") and its distance, los_ue
+// the engine's LineOfSightTo for comparison; los is vis > 0 for rayed enemies.
+// ray_us: time the rays took in this frame.
+{"k":"drg_frame","v":1,"seq":45,"t_us":600869677962,"ray_us":171,
  "win":{"x":0,"y":0,"w":2560,"h":1440,"scale":1.000},"vp":[2560,1440],
  "cam":{"pos":[120.0,-40.5,310.2],"rot":[-3.100,83.680,0.000],"fov":90.00},
  "session":{"mode":"solo","in_mission":true,"private":false,"map":"..."},
  "pawns":31,
  "enemies":[{"id":"e_1f2a3b4c","cls":"ENE_Spider_Grunt_C","alive":true,"los":true,
-             "dist":812.5,"aim":[1310.2,700.4],"rect":[1270.0,640.0,80.0,120.0]}]}
+             "los_ue":false,"dist":812.5,"aim":[1310.2,700.4],"rect":[1270.0,640.0,80.0,120.0],
+             "vis":0.60,"rays":[[1310.2,700.4,1],[1310.2,662.0,1],[1310.2,738.8,0],[1286.0,700.4,1],[1334.4,700.4,0]],
+             "block":"DeepCSGSection:DeepMesh","block_m":6.10}]}
 // damage and death come from polling each pawn's health component;
 // mission_start / mission_end from map changes (Space Rig is no mission)
 {"k":"drg_event","v":1,"seq":46,"t_us":600869677962,"type":"damage","target_id":"e_1f2a3b4c","amount":12.00,"health":30.00}
@@ -43,8 +51,9 @@ Spike hotkeys (in game): **F7** turns the view 10° right in one step, **F8**
 turns it 45° right at most 180°/s, easing out near the target.
 
 Heimdall's Deep Rock Galactic profile receives these messages, shows the
-enemies in its debug overlay (green with, gray without line of sight) and
-records frames and events.
+enemies in its debug overlay (green with, gray without line of sight), draws
+the ray points of the 3 nearest enemies (green free, red blocked) with a label,
+and records frames and events.
 
 Planned next: the return channel `lock` / `release` / `heartbeat` on port
 47323. The verified DRG class names are in section 3.7 of the roadmap.

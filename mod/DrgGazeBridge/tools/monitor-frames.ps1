@@ -8,7 +8,9 @@
 #   .\monitor-frames.ps1 -Dump frame.json  # also save the latest frame
 #
 # The summary ends with a table per enemy class: frames seen, largest box, median
-# box, nearest distance and share with line of sight.
+# box, nearest distance, share with line of sight, and (mod 0.5.0, visibility
+# rays) the engine's own result and the mean visible share; then the most frequent
+# blockers and the time the rays cost per frame.
 param(
     [int]$Port = 47322,
     [int]$Seconds = 0,
@@ -40,10 +42,14 @@ public static class DrgMonitor
     static long lastSeq = -1;
     static readonly Dictionary<string, long> Kinds = new Dictionary<string, long>();
     static readonly Regex EnemyRx = new Regex(
-        "\"cls\":\"([^\"]*)\",\"alive\":\\w+,\"los\":(\\w+),\"dist\":([-0-9.]+),\"aim\":\\[[^\\]]*\\],\"rect\":\\[([-0-9.]+),([-0-9.]+),([-0-9.]+),([-0-9.]+)\\]",
+        "\"cls\":\"([^\"]*)\",\"alive\":\\w+,\"los\":(\\w+),(?:\"los_ue\":(\\w+),)?\"dist\":([-0-9.]+),\"aim\":\\[[^\\]]*\\],\"rect\":\\[([-0-9.]+),([-0-9.]+),([-0-9.]+),([-0-9.]+)\\]" +
+        "(?:,\"vis\":([0-9.]+),\"rays\":\\[(?:\\[[^\\]]*\\],?)*\\](?:,\"block\":\"([^\"]*)\")?)?",
         RegexOptions.Compiled);
-    class ClassStats { public long Seen, Los; public double MinDist = double.MaxValue, MaxW, MaxH; public List<double> Areas = new List<double>(); }
+    static readonly Regex RayUsRx = new Regex("\"ray_us\":(\\d+)", RegexOptions.Compiled);
+    class ClassStats { public long Seen, Los, UeSeen, UeLos, VisSeen; public double VisSum, MinDist = double.MaxValue, MaxW, MaxH; public List<double> Areas = new List<double>(); }
     static readonly Dictionary<string, ClassStats> Classes = new Dictionary<string, ClassStats>();
+    static readonly Dictionary<string, long> Blockers = new Dictionary<string, long>();
+    static long RayFrames, RayUsSum, RayUsMax;
 
     public static void Start(int port)
     {
@@ -91,12 +97,28 @@ public static class DrgMonitor
                         if (!Classes.TryGetValue(em.Groups[1].Value, out c)) Classes[em.Groups[1].Value] = c = new ClassStats();
                         c.Seen++;
                         if (em.Groups[2].Value == "true") c.Los++;
-                        double d = double.Parse(em.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture);
-                        double w = double.Parse(em.Groups[6].Value, System.Globalization.CultureInfo.InvariantCulture);
-                        double h = double.Parse(em.Groups[7].Value, System.Globalization.CultureInfo.InvariantCulture);
+                        if (em.Groups[3].Success) { c.UeSeen++; if (em.Groups[3].Value == "true") c.UeLos++; }
+                        if (em.Groups[9].Success)
+                        {
+                            c.VisSeen++;
+                            c.VisSum += double.Parse(em.Groups[9].Value, System.Globalization.CultureInfo.InvariantCulture);
+                        }
+                        if (em.Groups[10].Success)
+                        {
+                            long b; Blockers.TryGetValue(em.Groups[10].Value, out b); Blockers[em.Groups[10].Value] = b + 1;
+                        }
+                        double d = double.Parse(em.Groups[4].Value, System.Globalization.CultureInfo.InvariantCulture);
+                        double w = double.Parse(em.Groups[7].Value, System.Globalization.CultureInfo.InvariantCulture);
+                        double h = double.Parse(em.Groups[8].Value, System.Globalization.CultureInfo.InvariantCulture);
                         c.MinDist = Math.Min(c.MinDist, d);
                         c.MaxW = Math.Max(c.MaxW, w); c.MaxH = Math.Max(c.MaxH, h);
                         if (c.Areas.Count < 100000) c.Areas.Add(w * h);
+                    }
+                    var rm = RayUsRx.Match(s);
+                    if (rm.Success)
+                    {
+                        long us = long.Parse(rm.Groups[1].Value);
+                        RayFrames++; RayUsSum += us; RayUsMax = Math.Max(RayUsMax, us);
                     }
                     var sm = Regex.Match(s, "\"session\":(\\{[^}]*\\})");
                     if (sm.Success) Session = sm.Groups[1].Value;
@@ -147,7 +169,7 @@ public static class DrgMonitor
         lock (Gate)
         {
             var sb = new StringBuilder();
-            sb.AppendLine(string.Format("{0,-40} {1,7} {2,5} {3,8} {4,13} {5,9}", "class", "frames", "los%", "min cm", "max box", "med area"));
+            sb.AppendLine(string.Format("{0,-40} {1,7} {2,5} {3,5} {4,5} {5,8} {6,13} {7,9}", "class", "frames", "los%", "ue%", "vis", "min cm", "max box", "med area"));
             var keys = new List<string>(Classes.Keys);
             keys.Sort((a, b) => Classes[b].Seen.CompareTo(Classes[a].Seen));
             foreach (string k in keys)
@@ -155,9 +177,23 @@ public static class DrgMonitor
                 ClassStats c = Classes[k];
                 c.Areas.Sort();
                 double median = c.Areas.Count > 0 ? c.Areas[c.Areas.Count / 2] : 0;
-                sb.AppendLine(string.Format("{0,-40} {1,7} {2,5:F0} {3,8:F0} {4,13} {5,9:F0}", k, c.Seen,
-                    100.0 * c.Los / Math.Max(1, c.Seen), c.MinDist, string.Format("{0:F0}x{1:F0}", c.MaxW, c.MaxH), median));
+                sb.AppendLine(string.Format("{0,-40} {1,7} {2,5:F0} {3,5} {4,5} {5,8:F0} {6,13} {7,9:F0}", k, c.Seen,
+                    100.0 * c.Los / Math.Max(1, c.Seen),
+                    c.UeSeen > 0 ? (100.0 * c.UeLos / c.UeSeen).ToString("F0") : "-",
+                    c.VisSeen > 0 ? (c.VisSum / c.VisSeen).ToString("F2", System.Globalization.CultureInfo.InvariantCulture) : "-",
+                    c.MinDist, string.Format("{0:F0}x{1:F0}", c.MaxW, c.MaxH), median));
             }
+            if (Blockers.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("nearest blocker of rayed enemies (frames):");
+                var blockers = new List<KeyValuePair<string, long>>(Blockers);
+                blockers.Sort((a, b) => b.Value.CompareTo(a.Value));
+                for (int i = 0; i < Math.Min(15, blockers.Count); i++)
+                    sb.AppendLine(string.Format("  {0,7}  {1}", blockers[i].Value, blockers[i].Key));
+            }
+            if (RayFrames > 0)
+                sb.AppendLine(string.Format("rays: avg {0} us, max {1} us per frame", RayUsSum / RayFrames, RayUsMax));
             return sb.ToString();
         }
     }

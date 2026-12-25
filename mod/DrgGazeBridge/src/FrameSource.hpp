@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <format>
 #include <functional>
 #include <string>
@@ -29,6 +30,12 @@ namespace DrgGaze
     constexpr double kRescanIntervalS = 1.0;
     constexpr size_t kMaxEnemies = 64;
     constexpr float kMaxDistance = 15000.0f; // 150 m in Unreal units (cm)
+    // Visibility rays (stage D2): the nearest on-screen enemies get five traces each,
+    // to points inside the view-aligned box (centre, top, bottom, left, right).
+    constexpr size_t kRayEnemies = 8;
+    constexpr float kRayInsetSide = 0.6f;    // of the horizontal half-width
+    constexpr float kRayInsetHeight = 0.7f;  // of the vertical half-extent
+    constexpr float kRayEndToleranceCm = 20.0f; // a hit this close to the end point counts as free
 
     inline auto narrow(const StringType& s) -> std::string
     {
@@ -46,6 +53,14 @@ namespace DrgGaze
     {
         return std::isfinite(v);
     }
+
+    // UE 4.27 TArray layout, for passing an array parameter that the callee only reads.
+    struct RawArray
+    {
+        void* data;
+        int32_t num;
+        int32_t max;
+    };
 
     // A raw pointer plus a weak reference (object index and serial number). EndPlay does
     // not cover every object we hold: FindAllOf also returns actors that have already
@@ -87,6 +102,8 @@ namespace DrgGaze
             m_weapons.clear();
             m_functions.clear();
             m_game_instance = Ref{};
+            m_kismet = Ref{};
+            m_ignore.clear();
             m_since_scan_s = kRescanIntervalS;
         }
 
@@ -156,6 +173,9 @@ namespace DrgGaze
         std::unordered_map<UObject*, Tracked> m_tracked{};
         std::unordered_map<UObject*, Weapon> m_weapons{};
         Ref m_game_instance{};
+        Ref m_kismet{};                   // Default__KismetSystemLibrary, for LineTraceSingle
+        std::vector<UObject*> m_ignore{}; // own pawn and weapons, rebuilt each frame
+        int64_t m_last_ray_us{0};
         double m_since_frame_s{0.0};
         double m_since_scan_s{kRescanIntervalS};
         std::string m_last_map{};
@@ -189,6 +209,10 @@ namespace DrgGaze
             if (!m_game_instance.valid())
             {
                 m_game_instance = Ref{UObjectGlobals::FindFirstOf(STR("FSDGameInstance"))};
+            }
+            if (!m_kismet.valid())
+            {
+                m_kismet = Ref{UObjectGlobals::StaticFindObject<UObject*>(nullptr, nullptr, STR("/Script/Engine.Default__KismetSystemLibrary"))};
             }
         }
 
@@ -283,6 +307,12 @@ namespace DrgGaze
             {
                 pawn = *p;
             }
+            // The visibility rays ignore the own dwarf and the weapons it holds.
+            m_ignore.clear();
+            if (pawn)
+            {
+                m_ignore.push_back(pawn);
+            }
             for (auto& [weapon, state] : m_weapons)
             {
                 int32_t& last_clip = state.last_clip;
@@ -297,6 +327,7 @@ namespace DrgGaze
                     last_clip = -1;
                     continue;
                 }
+                m_ignore.push_back(weapon);
                 const int32_t clip = *clip_ptr;
                 if (last_clip >= 0 && clip < last_clip)
                 {
@@ -311,6 +342,79 @@ namespace DrgGaze
                 }
                 last_clip = clip;
             }
+        }
+
+        struct RayResult
+        {
+            bool free{false};
+            float hit_cm{0.0f};   // distance of the blocking hit from the camera
+            std::string blocker{}; // "ActorClass:Component" of the blocking hit
+        };
+
+        // One visibility trace from the camera to a point of the target (Visibility channel,
+        // simple collision, own dwarf and weapons ignored). Free: nothing hit, the target
+        // itself hit, or a hit within kRayEndToleranceCm of the end point.
+        auto trace(UObject* controller, const Vec3& start, const Vec3& end, UObject* target, bool& ok) -> RayResult
+        {
+            RayResult r{};
+            ok = false;
+            if (!m_kismet.valid())
+            {
+                return r;
+            }
+            Call call(m_kismet.ptr, m_functions.get(m_kismet.ptr, STR("LineTraceSingle")));
+            if (!call.valid())
+            {
+                return r;
+            }
+            RawArray ignore{m_ignore.data(), static_cast<int32_t>(m_ignore.size()), static_cast<int32_t>(m_ignore.size())};
+            call.set(STR("WorldContextObject"), controller)
+                    .set(STR("Start"), start)
+                    .set(STR("End"), end)
+                    .set(STR("TraceChannel"), static_cast<uint8_t>(0)) // TraceTypeQuery1 = Visibility
+                    .set(STR("bTraceComplex"), false)
+                    .set(STR("ActorsToIgnore"), ignore)
+                    .set(STR("DrawDebugType"), static_cast<uint8_t>(0))
+                    .set(STR("bIgnoreSelf"), true);
+            const int32_t hit = call.offset(STR("OutHit"));
+            const int32_t dist_off = call.field_offset(STR("OutHit"), STR("Distance"));
+            const int32_t actor_off = call.field_offset(STR("OutHit"), STR("Actor"));
+            const int32_t comp_off = call.field_offset(STR("OutHit"), STR("Component"));
+            if (hit < 0 || dist_off < 0 || actor_off < 0 || comp_off < 0 ||
+                static_cast<size_t>(hit + comp_off + sizeof(FWeakObjectPtr)) > call.size() || !call.invoke())
+            {
+                return r;
+            }
+            ok = true;
+            FWeakObjectPtr actor_ref{}, comp_ref{};
+            float dist = 0.0f;
+            std::memcpy(&dist, call.data() + hit + dist_off, sizeof(float));
+            std::memcpy(&actor_ref, call.data() + hit + actor_off, sizeof(FWeakObjectPtr));
+            std::memcpy(&comp_ref, call.data() + hit + comp_off, sizeof(FWeakObjectPtr));
+            bool blocked = false;
+            if (!call.result(blocked))
+            {
+                // No return value reported: a hit always names the component it hit.
+                blocked = comp_ref.ObjectSerialNumber != 0 || actor_ref.ObjectSerialNumber != 0;
+            }
+            if (!blocked)
+            {
+                r.free = true;
+                return r;
+            }
+            UObject* actor = actor_ref.Get();
+            const Vec3 d{end.X - start.X, end.Y - start.Y, end.Z - start.Z};
+            const float length = std::sqrt(d.X * d.X + d.Y * d.Y + d.Z * d.Z);
+            if ((actor && actor == target) || dist >= length - kRayEndToleranceCm)
+            {
+                r.free = true;
+                return r;
+            }
+            r.hit_cm = dist;
+            UObject* comp = comp_ref.Get();
+            r.blocker = (actor ? narrow(actor->GetClassPrivate()->GetName()) : std::string("none")) + ":" +
+                        (comp ? narrow(comp->GetName()) : std::string("none"));
+            return r;
         }
 
         static auto enemy_id(UObject* pawn) -> std::string
@@ -508,6 +612,8 @@ namespace DrgGaze
             const float off_y = have_window ? static_cast<float>(client.top) : 0.0f;
             std::string list{};
             size_t count = 0;
+            size_t rayed = 0;
+            int64_t ray_us = 0;
             for (const Enemy& e : enemies)
             {
                 Vec2 aim{};
@@ -550,25 +656,79 @@ namespace DrgGaze
                     min_y = std::clamp(min_y, 0.0f, static_cast<float>(vp[1]));
                     max_y = std::clamp(max_y, 0.0f, static_cast<float>(vp[1]));
                 }
+                // Engine check, kept for comparison with the rays.
                 Call los(controller, m_functions.get(controller, STR("LineOfSightTo")));
                 los.set(STR("Other"), e.pawn);
-                bool visible = false;
+                bool engine_los = false;
                 los.invoke();
-                los.result(visible);
+                los.result(engine_los);
+
+                // Visibility rays for the nearest on-screen enemies.
+                std::string rays_json{};
+                bool visible = engine_los;
+                if (rayed < kRayEnemies)
+                {
+                    const int64_t t0 = m_now_us();
+                    const float side = half_w * kRayInsetSide;
+                    const float up = e.extent.Z * kRayInsetHeight;
+                    const Vec3 targets[5]{
+                            e.origin,
+                            {e.origin.X, e.origin.Y, e.origin.Z + up},
+                            {e.origin.X, e.origin.Y, e.origin.Z - up},
+                            {e.origin.X - right.X * side, e.origin.Y - right.Y * side, e.origin.Z},
+                            {e.origin.X + right.X * side, e.origin.Y + right.Y * side, e.origin.Z}};
+                    int free_count = 0, traced = 0;
+                    float block_cm = 0.0f;
+                    std::string blocker{};
+                    std::string points{};
+                    for (const Vec3& target : targets)
+                    {
+                        bool ok = false;
+                        RayResult ray = trace(controller, cam_pos, target, e.pawn, ok);
+                        Vec2 s{};
+                        if (!ok || !project(controller, target, s))
+                        {
+                            continue;
+                        }
+                        ++traced;
+                        free_count += ray.free ? 1 : 0;
+                        if (!ray.free && (blocker.empty() || ray.hit_cm < block_cm))
+                        {
+                            block_cm = ray.hit_cm;
+                            blocker = ray.blocker;
+                        }
+                        if (!points.empty())
+                        {
+                            points.push_back(',');
+                        }
+                        points += std::format("[{:.1f},{:.1f},{}]", s.X + off_x, s.Y + off_y, ray.free ? 1 : 0);
+                    }
+                    ray_us += m_now_us() - t0;
+                    if (traced > 0)
+                    {
+                        ++rayed;
+                        visible = free_count > 0;
+                        rays_json = std::format(R"(,"vis":{:.2f},"rays":[{}])", static_cast<float>(free_count) / traced, points);
+                        if (!blocker.empty())
+                        {
+                            rays_json += std::format(R"(,"block":"{}","block_m":{:.2f})", blocker, block_cm / 100.0f);
+                        }
+                    }
+                }
 
                 if (count++ > 0)
                 {
                     list.push_back(',');
                 }
-                list += std::format(R"({{"id":"{}","cls":"{}","alive":true,"los":{},"dist":{:.1f},"aim":[{:.1f},{:.1f}],"rect":[{:.1f},{:.1f},{:.1f},{:.1f}]}})",
-                                    enemy_id(e.pawn), narrow(e.cls), visible ? "true" : "false", e.dist,
+                list += std::format(R"({{"id":"{}","cls":"{}","alive":true,"los":{},"los_ue":{},"dist":{:.1f},"aim":[{:.1f},{:.1f}],"rect":[{:.1f},{:.1f},{:.1f},{:.1f}]{}}})",
+                                    enemy_id(e.pawn), narrow(e.cls), visible ? "true" : "false", engine_los ? "true" : "false", e.dist,
                                     aim.X + off_x, aim.Y + off_y, min_x + off_x, min_y + off_y,
-                                    std::max(1.0f, max_x - min_x), std::max(1.0f, max_y - min_y));
+                                    std::max(1.0f, max_x - min_x), std::max(1.0f, max_y - min_y), rays_json);
             }
 
             std::string frame = std::format(
-                    R"({{"k":"drg_frame","v":1,"seq":{},"t_us":{},"win":{{"x":{},"y":{},"w":{},"h":{},"scale":{:.3f}}},"vp":[{},{}],"cam":{{"pos":[{:.1f},{:.1f},{:.1f}],"rot":[{:.3f},{:.3f},{:.3f}],"fov":{:.2f}}},"session":{},"pawns":{},"enemies":[{}]}})",
-                    next_seq(seq_ctx), m_now_us(),
+                    R"({{"k":"drg_frame","v":1,"seq":{},"t_us":{},"ray_us":{},"win":{{"x":{},"y":{},"w":{},"h":{},"scale":{:.3f}}},"vp":[{},{}],"cam":{{"pos":[{:.1f},{:.1f},{:.1f}],"rot":[{:.3f},{:.3f},{:.3f}],"fov":{:.2f}}},"session":{},"pawns":{},"enemies":[{}]}})",
+                    next_seq(seq_ctx), m_now_us(), ray_us,
                     have_window ? client.left : 0, have_window ? client.top : 0,
                     have_window ? client.right - client.left : vp[0], have_window ? client.bottom - client.top : vp[1], scale,
                     vp[0], vp[1], cam_pos.X, cam_pos.Y, cam_pos.Z, cam_rot.Pitch, cam_rot.Yaw, cam_rot.Roll, fov,

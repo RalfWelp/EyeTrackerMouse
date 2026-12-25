@@ -122,6 +122,33 @@ namespace DrgGaze
             return true;
         }
 
+        // Raw parameter memory, for struct parameters read field by field (see field_offset).
+        [[nodiscard]] auto data() const -> const uint8_t*
+        {
+            return m_params.data();
+        }
+
+        [[nodiscard]] auto size() const -> size_t
+        {
+            return m_params.size();
+        }
+
+        // Offset of a parameter in the buffer, -1 if the function has none of that name.
+        [[nodiscard]] auto offset(const CharType* name) const -> int32_t
+        {
+            FProperty* p = find(name);
+            return p ? p->GetOffset_Internal() : -1;
+        }
+
+        // Offset of a field inside a struct parameter, -1 if not found.
+        [[nodiscard]] auto field_offset(const CharType* param, const CharType* field) const -> int32_t
+        {
+            auto* sp = CastField<FStructProperty>(find(param));
+            UScriptStruct* s = sp ? sp->GetStruct().Get() : nullptr;
+            FProperty* f = s ? s->FindProperty(FName(field, FNAME_Find)) : nullptr;
+            return f ? f->GetOffset_Internal() : -1;
+        }
+
         auto invoke() -> bool
         {
             if (!valid())

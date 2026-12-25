@@ -177,6 +177,39 @@ internal static class GameProfileTests
                 DrgProtocol.MaxEnemies)) + """{"id":"e_1a""");
         Expect<JsonException>(() => ParseDrg(manyEnemies), "Deep Rock Galactic parser limits the enemy count");
 
+        // Deep Rock Galactic: visibility rays (mod 0.5.0) and their overlay probes.
+        const string RayFields = ""","los_ue":false,"vis":0.6,"rays":[[-1000,500,1],[-1000,460,1],[-1000,540,0],[-1030,500,1],[-970,500,0]],"block":"BP_Rock_C:Mesh","block_m":3.27""";
+        string rayFrame = Frame.Replace("\"rect\":[-1040,450,80,100]", "\"rect\":[-1040,450,80,100]" + RayFields)
+            .Replace("\"t_us\":1000,", "\"t_us\":1000,\"ray_us\":180,");
+        var rayed = (DrgFrame)ParseDrg(rayFrame);
+        Check(rayed.RayTimeUs == 180 && rayed.Enemies[0] is { EngineLineOfSight: false, Visibility: 0.6, Blocker: "BP_Rock_C:Mesh", BlockerMeters: 3.27 } &&
+              rayed.Enemies[0].Rays!.Length == 5 && rayed.Enemies[1].Rays == null && rayed.Enemies[1].Visibility == null,
+            "Deep Rock Galactic frames parse visibility rays, blocker and engine line of sight");
+        OverlayProbe[] probes = DrgProtocol.ToOverlayProbes(rayed);
+        Check(probes.Length == 1 && probes[0].Rect == rayed.Enemies[0].Rect && probes[0].Points.Length == 5 &&
+              probes[0].Points.Count(point => point.Free) == 3 && probes[0].Points[2] is { X: -1000, Y: 540, Free: false } &&
+              probes[0].Label == "vis 0.6 | blocked: BP_Rock_C:Mesh 3.3 m | UE: no",
+            "overlay probes show each ray's point, free or blocked, and a label with share, blocker and engine result");
+        Check(DrgProtocol.ToOverlayProbes(parsed).Length == 0, "frames without rays give no overlay probes");
+        string manyRayed = Frame.Replace(
+            """[{"id":"e_1a""",
+            "[" + string.Concat(Enumerable.Range(0, 5).Select(i =>
+                $$"""{"id":"r{{i}}","cls":"c","alive":true,"los":true,"dist":{{50 - i}},"aim":[0,0],"rect":[0,0,1,1],"vis":1,"rays":[[0,0,1]]},""")) +
+            """{"id":"e_1a""");
+        OverlayProbe[] nearest = DrgProtocol.ToOverlayProbes((DrgFrame)ParseDrg(manyRayed));
+        Check(nearest.Length == DrgProtocol.OverlayRayEnemies && nearest[0].Label == "vis 1.0",
+            "the overlay draws rays only for the nearest few enemies");
+        foreach ((string name, string json) in new[]
+        {
+            ("visibility above one", rayFrame.Replace("\"vis\":0.6", "\"vis\":1.5")),
+            ("negative visibility", rayFrame.Replace("\"vis\":0.6", "\"vis\":-0.1")),
+            ("short ray", rayFrame.Replace("[-1000,540,0]", "[-1000,540]")),
+            ("ray flag not 0 or 1", rayFrame.Replace("[-1000,540,0]", "[-1000,540,2]")),
+            ("negative blocker distance", rayFrame.Replace("\"block_m\":3.27", "\"block_m\":-1")),
+            ("too many rays", rayFrame.Replace("\"rays\":[", "\"rays\":[" + string.Concat(Enumerable.Repeat("[0,0,1],", DrgProtocol.MaxRays)))),
+        })
+            Expect<JsonException>(() => ParseDrg(json), $"Deep Rock Galactic parser rejects {name}");
+
         // Deep Rock Galactic: bridge state and recording.
         var metadata = new GazeRecordingMetadata("session", 1, "drg-session", DateTimeOffset.UtcNow, Stopwatch.Frequency,
             Stopwatch.GetTimestamp(), "ReceivingTrackingData", new Rectangle(0, 0, 1920, 1080),

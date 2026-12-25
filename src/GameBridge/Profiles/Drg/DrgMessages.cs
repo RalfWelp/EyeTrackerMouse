@@ -24,7 +24,12 @@ internal sealed record DrgEnemy(
     [property: JsonPropertyName("los"), JsonRequired] bool LineOfSight,
     [property: JsonPropertyName("dist"), JsonRequired] double Distance,
     [property: JsonPropertyName("aim"), JsonRequired] double[] Aim,
-    [property: JsonPropertyName("rect"), JsonRequired] double[] Rect);
+    [property: JsonPropertyName("rect"), JsonRequired] double[] Rect,
+    [property: JsonPropertyName("los_ue")] bool? EngineLineOfSight = null,
+    [property: JsonPropertyName("vis")] double? Visibility = null,
+    [property: JsonPropertyName("rays")] double[][]? Rays = null,
+    [property: JsonPropertyName("block")] string? Blocker = null,
+    [property: JsonPropertyName("block_m")] double? BlockerMeters = null);
 
 internal sealed record DrgFrame(
     [property: JsonPropertyName("seq"), JsonRequired] long Seq,
@@ -34,7 +39,8 @@ internal sealed record DrgFrame(
     [property: JsonPropertyName("enemies"), JsonRequired] DrgEnemy[] Enemies,
     [property: JsonPropertyName("vp")] int[]? Viewport = null,
     [property: JsonPropertyName("pawns")] int? Pawns = null,
-    [property: JsonPropertyName("t_us")] long? ModTimeUs = null);
+    [property: JsonPropertyName("t_us")] long? ModTimeUs = null,
+    [property: JsonPropertyName("ray_us")] long? RayTimeUs = null);
 
 internal sealed record DrgEvent(
     [property: JsonPropertyName("seq"), JsonRequired] long Seq,
@@ -64,6 +70,9 @@ internal sealed record RecordedDrgEvent(string Kind, long LocalReceiptTicks, Drg
 internal static class DrgProtocol
 {
     public const int MaxEnemies = 1000;
+    public const int MaxRays = 16;
+    /// <summary>Enemies whose visibility rays the debug overlay draws, nearest first.</summary>
+    public const int OverlayRayEnemies = 3;
     public static readonly string[] SessionModes = ["solo", "host", "client"];
     public static readonly string[] EventTypes = ["damage", "death", "mission_start", "mission_end", "shot", "hit", "kill"];
 
@@ -112,7 +121,11 @@ internal static class DrgProtocol
         {
             if (enemy is null || string.IsNullOrWhiteSpace(enemy.Id) || string.IsNullOrWhiteSpace(enemy.Class) ||
                 !double.IsFinite(enemy.Distance) || enemy.Distance < 0 ||
-                !Finite(enemy.Aim, 2) || !Finite(enemy.Rect, 4) || enemy.Rect[2] <= 0 || enemy.Rect[3] <= 0)
+                !Finite(enemy.Aim, 2) || !Finite(enemy.Rect, 4) || enemy.Rect[2] <= 0 || enemy.Rect[3] <= 0 ||
+                (enemy.Visibility is double visibility && (!double.IsFinite(visibility) || visibility < 0 || visibility > 1)) ||
+                (enemy.Rays is not null && (enemy.Rays.Length > MaxRays ||
+                    enemy.Rays.Any(ray => !Finite(ray, 3) || (ray[2] != 0 && ray[2] != 1)))) ||
+                (enemy.BlockerMeters is double meters && (!double.IsFinite(meters) || meters < 0)))
                 throw new JsonException("Invalid enemy.");
         }
     }
@@ -124,6 +137,32 @@ internal static class DrgProtocol
             (drgEvent.Health is double health && !double.IsFinite(health)) ||
             (drgEvent.Type == "shot" && (string.IsNullOrWhiteSpace(drgEvent.Weapon) || drgEvent.AmmoUsed is not > 0)))
             throw new JsonException("Invalid event.");
+    }
+
+    /// <summary>
+    /// Visibility rays of the nearest enemies for the debug overlay: each ray's target point
+    /// (free or blocked) and a label with the visible share, the nearest blocker and the
+    /// engine's own line-of-sight result.
+    /// </summary>
+    public static OverlayProbe[] ToOverlayProbes(DrgFrame frame) =>
+        frame.Enemies.Where(enemy => enemy.Rays is { Length: > 0 })
+            .OrderBy(enemy => enemy.Distance)
+            .Take(OverlayRayEnemies)
+            .Select(enemy => new OverlayProbe(enemy.Rect,
+                enemy.Rays!.Select(ray => new OverlayProbePoint(ray[0], ray[1], ray[2] == 1)).ToArray(),
+                ProbeLabel(enemy)))
+            .ToArray();
+
+    internal static string ProbeLabel(DrgEnemy enemy)
+    {
+        var label = new System.Text.StringBuilder();
+        label.Append(System.Globalization.CultureInfo.InvariantCulture, $"vis {enemy.Visibility ?? 0:0.0}");
+        if (enemy.Blocker is string blocker)
+            label.Append(System.Globalization.CultureInfo.InvariantCulture,
+                $" | blocked: {blocker} {enemy.BlockerMeters ?? 0:0.0} m");
+        if (enemy.EngineLineOfSight is bool engine)
+            label.Append(engine ? " | UE: yes" : " | UE: no");
+        return label.ToString();
     }
 
     /// <summary>
