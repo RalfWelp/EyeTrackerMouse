@@ -6,12 +6,12 @@ technical design are in section 3 of [docs/ROADMAP.md](../../docs/ROADMAP.md).
 
 ## Status
 
-Stage D1 (version 0.4.0, passive bridge). The mod sends to Heimdall over UDP
+Stage D1 (version 0.4.1, passive bridge). The mod sends to Heimdall over UDP
 localhost (port 47322):
 
 ```jsonc
 // every 500 ms; unreal: Unreal initialized, pc: local PlayerController found
-{"k":"drg_heartbeat","v":1,"seq":42,"mod":"0.4.0","unreal":true,"pc":true}
+{"k":"drg_heartbeat","v":1,"seq":42,"mod":"0.4.1","unreal":true,"pc":true}
 // about 60 Hz: game window client area, viewport, camera, session and the
 // hostile, living pawns in front of the camera (at most 64 nearest, 150 m).
 // aim and rect are virtual-screen pixels (window client origin + projection).

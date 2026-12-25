@@ -14,9 +14,9 @@
 #include <functional>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
+#include <Unreal/FWeakObjectPtr.hpp>
 #include <Unreal/UObjectGlobals.hpp>
 
 #include "Reflect.hpp"
@@ -47,6 +47,28 @@ namespace DrgGaze
         return std::isfinite(v);
     }
 
+    // A raw pointer plus a weak reference (object index and serial number). EndPlay does
+    // not cover every object we hold: FindAllOf also returns actors that have already
+    // ended and only wait for garbage collection, so their memory can go away without
+    // another callback. The weak reference tells whether the object still exists without
+    // touching its memory.
+    struct Ref
+    {
+        UObject* ptr{nullptr};
+        FWeakObjectPtr weak{};
+
+        Ref() = default;
+        explicit Ref(UObject* object) : ptr(object), weak(object)
+        {
+        }
+
+        // False once the object is destroyed, pending kill or unreachable.
+        [[nodiscard]] auto valid() const -> bool
+        {
+            return ptr && weak.Get() == ptr;
+        }
+    };
+
     class FrameSource
     {
       public:
@@ -64,7 +86,7 @@ namespace DrgGaze
             m_tracked.clear();
             m_weapons.clear();
             m_functions.clear();
-            m_game_instance = nullptr;
+            m_game_instance = Ref{};
             m_since_scan_s = kRescanIntervalS;
         }
 
@@ -93,6 +115,7 @@ namespace DrgGaze
                 return;
             }
             m_since_frame_s = 0.0;
+            prune();
             update_shots(controller, next_seq, seq_ctx);
             build_frame(controller, next_seq, seq_ctx);
         }
@@ -105,7 +128,7 @@ namespace DrgGaze
       private:
         struct Tracked
         {
-            UObject* health{nullptr};
+            Ref health{};
             float last_health{-1.0f};
             bool alive{true};
             bool hostile{false};
@@ -123,41 +146,66 @@ namespace DrgGaze
         Sender m_send;
         Clock m_now_us;
         FunctionCache m_functions{};
-        std::unordered_set<UObject*> m_pawns{};
+        struct Weapon
+        {
+            Ref ref{};
+            int32_t last_clip{-1}; // -1: unknown
+        };
+
+        std::unordered_map<UObject*, Ref> m_pawns{};
         std::unordered_map<UObject*, Tracked> m_tracked{};
-        std::unordered_map<UObject*, int32_t> m_weapons{}; // weapon -> last ClipCount, -1 unknown
-        UObject* m_game_instance{nullptr};
+        std::unordered_map<UObject*, Weapon> m_weapons{};
+        Ref m_game_instance{};
         double m_since_frame_s{0.0};
         double m_since_scan_s{kRescanIntervalS};
         std::string m_last_map{};
         bool m_last_in_mission{false};
         size_t m_last_frame_bytes{0};
 
-        // Pawns appear and disappear constantly; a periodic scan adds new ones,
-        // EndPlay removes destroyed ones before their memory goes away.
+        // Pawns and weapons appear and disappear constantly; a periodic scan adds new
+        // ones, EndPlay and prune() remove destroyed ones.
         auto rescan() -> void
         {
             std::vector<UObject*> found{};
             UObjectGlobals::FindAllOf(STR("FSDPawn"), found);
             for (UObject* pawn : found)
             {
-                if (pawn && pawn->GetName().find(STR("Default__")) == StringType::npos)
+                Ref ref{pawn};
+                if (ref.valid() && !m_pawns.contains(pawn) && pawn->GetName().find(STR("Default__")) == StringType::npos)
                 {
-                    m_pawns.insert(pawn);
+                    m_pawns.emplace(pawn, ref);
                 }
             }
             found.clear();
             UObjectGlobals::FindAllOf(STR("AmmoDrivenWeapon"), found);
             for (UObject* weapon : found)
             {
-                if (weapon && weapon->GetName().find(STR("Default__")) == StringType::npos)
+                Ref ref{weapon};
+                if (ref.valid() && !m_weapons.contains(weapon) && weapon->GetName().find(STR("Default__")) == StringType::npos)
                 {
-                    m_weapons.try_emplace(weapon, -1);
+                    m_weapons.emplace(weapon, Weapon{ref, -1});
                 }
             }
-            if (!m_game_instance)
+            if (!m_game_instance.valid())
             {
-                m_game_instance = UObjectGlobals::FindFirstOf(STR("FSDGameInstance"));
+                m_game_instance = Ref{UObjectGlobals::FindFirstOf(STR("FSDGameInstance"))};
+            }
+        }
+
+        // Drop every pointer whose object is gone (also covers a freed address that a new
+        // object reuses: its serial number differs). Runs before each frame; garbage
+        // collection does not run in the middle of our tick.
+        auto prune() -> void
+        {
+            std::erase_if(m_pawns, [](const auto& entry) { return !entry.second.valid(); });
+            std::erase_if(m_tracked, [this](const auto& entry) { return !m_pawns.contains(entry.first); });
+            std::erase_if(m_weapons, [](const auto& entry) { return !entry.second.ref.valid(); });
+            for (auto& [pawn, t] : m_tracked)
+            {
+                if (t.health.ptr && !t.health.valid())
+                {
+                    t.health = Ref{};
+                }
             }
         }
 
@@ -187,9 +235,10 @@ namespace DrgGaze
                 t.hostile = value == kAttitudeHostile;
             }
             Call health(pawn, m_functions.get(pawn, STR("GetHealthComponent")));
-            if (health.invoke())
+            UObject* component = nullptr;
+            if (health.invoke() && health.result(component))
             {
-                health.result(t.health);
+                t.health = Ref{component};
             }
             return m_tracked.emplace(pawn, t).first->second;
         }
@@ -197,17 +246,17 @@ namespace DrgGaze
         // Poll health: a drop is a damage event, alive -> dead a death event.
         auto update_health(UObject* pawn, Tracked& t, uint64_t (*next_seq)(void*), void* seq_ctx) -> void
         {
-            if (!t.health)
+            if (!t.health.valid())
             {
                 return;
             }
             float health = 0.0f;
-            Call get(t.health, m_functions.get(t.health, STR("GetHealth")));
+            Call get(t.health.ptr, m_functions.get(t.health.ptr, STR("GetHealth")));
             if (!get.invoke() || !get.result(health) || !finite(health))
             {
                 return;
             }
-            bool alive = call_bool(t.health, STR("IsAlive"), true);
+            bool alive = call_bool(t.health.ptr, STR("IsAlive"), true);
             const std::string id = enemy_id(pawn);
             if (t.last_health >= 0.0f && health < t.last_health - 0.01f)
             {
@@ -234,8 +283,9 @@ namespace DrgGaze
             {
                 pawn = *p;
             }
-            for (auto& [weapon, last_clip] : m_weapons)
+            for (auto& [weapon, state] : m_weapons)
             {
+                int32_t& last_clip = state.last_clip;
                 UObject* owner = nullptr;
                 if (auto* p = weapon->GetValuePtrByPropertyNameInChain<UObject*>(STR("Owner")))
                 {
@@ -326,13 +376,13 @@ namespace DrgGaze
         {
             bool solo = false;
             bool private_server = false;
-            if (m_game_instance)
+            if (m_game_instance.valid())
             {
-                if (auto* p = m_game_instance->GetValuePtrByPropertyNameInChain<bool>(STR("SoloSession")))
+                if (auto* p = m_game_instance.ptr->GetValuePtrByPropertyNameInChain<bool>(STR("SoloSession")))
                 {
                     solo = *p;
                 }
-                if (auto* p = m_game_instance->GetValuePtrByPropertyNameInChain<bool>(STR("FSDPrivateServer")))
+                if (auto* p = m_game_instance.ptr->GetValuePtrByPropertyNameInChain<bool>(STR("FSDPrivateServer")))
                 {
                     private_server = *p;
                 }
@@ -421,7 +471,7 @@ namespace DrgGaze
 
             // Enemies: hostile, alive, in front of the camera, within range.
             std::vector<Enemy> enemies{};
-            for (UObject* pawn : m_pawns)
+            for (const auto& [pawn, ref] : m_pawns)
             {
                 Tracked& t = tracked(pawn);
                 if (!t.hostile)

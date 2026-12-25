@@ -1,6 +1,6 @@
 # Project Heimdall – Roadmap
 
-Stand: 2026-12-22
+Stand: 2026-12-25
 
 Dieses Dokument enthält **nur künftige und noch nicht abgenommene Arbeit**.
 Was heute vorhanden ist, steht in [HEIMDALL_STATUS.md](./HEIMDALL_STATUS.md).
@@ -379,7 +379,7 @@ als leeres Profil wählbar.
 
 #### D1. Passive DRG-Bridge
 
-- [ ] Mod sendet `drg_frame` mit ca. 60 Hz (3.5): Fenster/Viewport, Kamera
+- [x] Mod sendet `drg_frame` mit ca. 60 Hz (3.5): Fenster/Viewport, Kamera
   (Position, Rotation, FOV), Sitzungsstatus und alle relevanten Gegner mit
   Id, Klasse, Lebend-Flag, Distanz, Sichtlinie, projiziertem Zielpunkt und
   projizierter Bounding-Box in Bildschirm-Pixeln. Mod 0.3.0 ist gebaut
@@ -407,7 +407,8 @@ als leeres Profil wählbar.
   für D2 enger fassen (größere Seite statt Diagonale oder Mesh-Bounds).
   Beim schnellen Drehen hängt das Overlay
   sichtbar nach (Heimdall-Timer 25 ms plus Übertragung); für die Anzeige
-  unkritisch, für D2 zu messen.
+  unkritisch, für D2 zu messen. Sichtlinie, enge Rahmen und Verzögerung
+  sind als eigene Aufgaben in D2 übernommen.
 - [x] Mod sendet `drg_event` für Schuss, Treffer, Kill, Missionsstart und
   -ende (Treffer und Kill dienen später als Labels). `damage` und `death`
   kommen aus der Lebenspunkt-Abfrage je Gegner, `mission_start` und
@@ -417,7 +418,11 @@ als leeres Profil wählbar.
   Verbrauch je Abfrage. Test 2026-12-23: Pistole ein Event je Schuss,
   Cryo-Kanone etwa 9 Events/s mit lückenlosem Zähler; Nachladen nicht im
   Mitschnitt. Auffällig: Sichtlinie in diesem Lauf fast immer falsch
-  (Swarmer aus 3,8 m nur 2 %), in D2 zuerst prüfen.
+  (Swarmer aus 3,8 m nur 2 %), in D2 zuerst prüfen. Absturz 2026-12-25
+  (Zugriffsverletzung in `update_shots`): `FindAllOf` lieferte eine schon
+  beendete Waffe, die ohne weiteres EndPlay freigegeben wurde. 0.4.1 hält
+  Gegner, Lebenspunkt-Komponenten und Waffen zusätzlich als
+  `FWeakObjectPtr` und verwirft vor jedem Frame alles, was nicht mehr lebt.
 - [x] Heimdall: DRG-Parser mit Validierung und Grenzwerten wie bei StS2;
   Prozessprüfung auf das DRG-Fenster; Statusanzeige auf der
   Game-Bridge-Seite. `DrgMessages.cs` (`drg_frame`, `drg_event`,
@@ -432,15 +437,34 @@ als leeres Profil wählbar.
 - [x] Recorder schreibt DRG-Frames und -Events mit lokalem Empfangszeitstempel
   (`drgFrame`, `drgEvent`; Zähler in der Zusammenfassung). Debug-Snapshots
   werden nicht aufgezeichnet.
-- [ ] Abnahme: Markierungen liegen bei verschiedenen Auflösungen, FOV-Werten
+- [x] Abnahme: Markierungen liegen bei verschiedenen Auflösungen, FOV-Werten
   und Fenstermodi sichtbar auf den Gegnern; Frame-Rate, Paketgröße und
-  Verluste sind gemessen und dokumentiert.
+  Verluste sind gemessen und dokumentiert. Exklusives Vollbild
+  (2026-12-25): Das Heimdall-Overlay ist nicht sichtbar, nur kurz beim
+  Alt-Tab-Wechsel, weil das Spiel die Bildausgabe exklusiv hält. Das
+  Overlay setzt „Randloses Fenster“ oder Fenstermodus voraus; die Daten der
+  Mod und der spätere Aim-Lock hängen nicht davon ab. Falls eine Anzeige im
+  Vollbild nötig wird: Markierung von der Mod über das Unreal-HUD zeichnen
+  lassen (D4). Im Vollbild laufen Frames und Events weiter; Waffenwechsel
+  mit 0.4.1 ohne Absturz.
 
 **Ergebnis:** Heimdall „sieht“ die Gegner von DRG passiv und kann sie
 aufzeichnen; das Spiel wird nicht beeinflusst.
 
 #### D2. Blickbasierte Zielwahl (nur Anzeige)
 
+- [ ] Sichtlinie verlässlich machen (zuerst): `LineOfSightTo` meldete im
+  Test 2026-12-23 fast nie Sichtlinie (Swarmer aus 3,8 m nur 2 %) und
+  gilt schon bei teilweiser Verdeckung als unterbrochen. Prüfen, was die
+  Funktion tatsächlich testet; dann mehrere Prüfstrahlen (Mitte, Kopf,
+  Seiten) und einen Sichtbarkeitsanteil 0–1 statt ja/nein senden. Heimdall
+  überbrückt kurze Unterbrechungen durch Bewegung (Haltezeit, Startwert
+  etwa 150–250 ms, aus Aufnahmen abstimmen). Gegenprobe über Screenshots
+  mit Overlay.
+- [ ] Engere Rahmen für nahe Gegner (D1: etwa 1,5- bis 2-fach zu groß):
+  größere Seite statt Diagonale der Weltbox oder Mesh-Bounds.
+- [ ] Verzögerung des Overlays beim Drehen messen (Heimdall-Timer 25 ms
+  plus Übertragung) und bewerten, ob sie die Zielwahl stört.
 - [ ] Kandidatenauswahl in **Winkeln statt Pixeln**: Blickstrahl aus
   Blickpunkt, Viewport und FOV berechnen; Winkelabstand zu jedem
   Gegner-Zielpunkt bzw. zur Bounding-Box (3.6).
